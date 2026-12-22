@@ -60,12 +60,13 @@ import java.util.UUID
 
 data class PocketUiState(
     val selectedTab: AppTab = AppTab.HOME,
-    val isDarkTheme: Boolean = true,
-    val themePreset: AppThemePreset = AppThemePreset.VIOLET,
+    val deviceSubTab: Int = 0,
+    val isDarkTheme: Boolean = false,
+    val themePreset: AppThemePreset = AppThemePreset.MONOKROM,
     val appLanguage: AppLanguage = AppLanguage.ID,
     val hideBalance: Boolean = false,
     val userName: String = "Guntur",
-    val pitaStyle: PitaAvatarStyle = PitaAvatarStyle.ROBOT,
+    val pitaStyle: PitaAvatarStyle = PitaAvatarStyle.DROPLET,
     val pitaColor: PitaAvatarColor = PitaAvatarColor.AUTO,
     val nowPlaying: NowPlayingState = NowPlayingState(),
     val telemetry: DeviceTelemetry? = null,
@@ -332,6 +333,24 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(selectedTab = tab, showMealScreen = false) }
         if (tab == AppTab.DEVICE) {
             refreshRecentApps()
+        }
+    }
+
+    fun selectDeviceSubTab(subTab: Int) {
+        val clamped = subTab.coerceIn(0, 1)
+        _uiState.update { it.copy(deviceSubTab = clamped) }
+        if (clamped == 1) {
+            refreshRecentApps()
+        }
+    }
+
+    fun openDeviceTab(subTab: Int, triggerScan: Boolean = false) {
+        val clamped = subTab.coerceIn(0, 1)
+        _uiState.update { it.copy(selectedTab = AppTab.DEVICE, deviceSubTab = clamped, showMealScreen = false) }
+        if (clamped == 1) {
+            refreshRecentApps()
+        } else if (triggerScan) {
+            runStorageScan()
         }
     }
 

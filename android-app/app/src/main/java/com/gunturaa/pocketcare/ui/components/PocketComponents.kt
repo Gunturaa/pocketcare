@@ -425,33 +425,143 @@ fun TabGlyph(
                 )
                 drawLine(color, Offset(w * 0.08f, h * 0.78f), Offset(w * 0.92f, h * 0.78f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
             }
-            AppTab.CHAT -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.14f, h * 0.18f),
-                    size = Size(w * 0.72f, h * 0.54f),
-                    cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
-                    style = stroke
-                )
-                drawLine(color, Offset(w * 0.34f, h * 0.40f), Offset(w * 0.66f, h * 0.40f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.34f, h * 0.54f), Offset(w * 0.54f, h * 0.54f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.30f, h * 0.72f), Offset(w * 0.22f, h * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-            }
-            AppTab.DEVICE -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.25f, h * 0.25f),
-                    size = Size(w * 0.50f, h * 0.50f),
-                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
-                    style = stroke
-                )
-                for (p in listOf(0.38f, 0.62f)) {
-                    drawLine(color, Offset(w * p, h * 0.09f), Offset(w * p, h * 0.22f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
-                    drawLine(color, Offset(w * p, h * 0.78f), Offset(w * p, h * 0.91f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
-                    drawLine(color, Offset(w * 0.09f, h * p), Offset(w * 0.22f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
-                    drawLine(color, Offset(w * 0.78f, h * p), Offset(w * 0.91f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                AppTab.CHAT -> {
+                    // Clean microphone glyph matching the editorial Pita bottom bar
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(w * 0.34f, h * 0.14f),
+                        size = Size(w * 0.32f, h * 0.44f),
+                        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+                        style = stroke
+                    )
+                    val cup = Path().apply {
+                        moveTo(w * 0.22f, h * 0.46f)
+                        quadraticTo(w * 0.22f, h * 0.74f, w * 0.50f, h * 0.74f)
+                        quadraticTo(w * 0.78f, h * 0.74f, w * 0.78f, h * 0.46f)
+                    }
+                    drawPath(cup, color = color, style = stroke)
+                    drawLine(color, Offset(w * 0.50f, h * 0.74f), Offset(w * 0.50f, h * 0.88f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.34f, h * 0.88f), Offset(w * 0.66f, h * 0.88f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
                 }
+            AppTab.DEVICE -> {
+                // Clean layered storage / device cylinder glyph
+                drawOval(
+                    color = color,
+                    topLeft = Offset(w * 0.20f, h * 0.16f),
+                    size = Size(w * 0.60f, h * 0.22f),
+                    style = stroke
+                )
+                drawLine(color, Offset(w * 0.20f, h * 0.27f), Offset(w * 0.20f, h * 0.75f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.80f, h * 0.27f), Offset(w * 0.80f, h * 0.75f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
+                val mid = Path().apply {
+                    moveTo(w * 0.20f, h * 0.52f)
+                    quadraticTo(w * 0.50f, h * 0.65f, w * 0.80f, h * 0.52f)
+                }
+                val bot = Path().apply {
+                    moveTo(w * 0.20f, h * 0.75f)
+                    quadraticTo(w * 0.50f, h * 0.88f, w * 0.80f, h * 0.75f)
+                }
+                drawPath(mid, color = color, style = stroke)
+                drawPath(bot, color = color, style = stroke)
             }
         }
+    }
+}
+
+@Composable
+fun BrandDropletGlyph(
+    color: Color,
+    modifier: Modifier = Modifier.size(16.dp)
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val p = Path().apply {
+            moveTo(w * 0.58f, h * 0.08f)
+            cubicTo(w * 0.64f, h * 0.28f, w * 0.88f, h * 0.45f, w * 0.84f, h * 0.68f)
+            cubicTo(w * 0.80f, h * 0.86f, w * 0.65f, h * 0.92f, w * 0.50f, h * 0.92f)
+            cubicTo(w * 0.30f, h * 0.92f, w * 0.14f, h * 0.80f, w * 0.16f, h * 0.62f)
+            cubicTo(w * 0.18f, h * 0.42f, w * 0.36f, h * 0.22f, w * 0.58f, h * 0.08f)
+            close()
+        }
+        drawPath(p, color = color)
+    }
+}
+
+@Composable
+fun ChipGlyph(
+    color: Color,
+    modifier: Modifier = Modifier.size(18.dp)
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.25f, h * 0.25f),
+            size = Size(w * 0.50f, h * 0.50f),
+            cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+            style = stroke
+        )
+        for (p in listOf(0.38f, 0.62f)) {
+            drawLine(color, Offset(w * p, h * 0.09f), Offset(w * p, h * 0.22f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+            drawLine(color, Offset(w * p, h * 0.78f), Offset(w * p, h * 0.91f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+            drawLine(color, Offset(w * 0.09f, h * p), Offset(w * 0.22f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+            drawLine(color, Offset(w * 0.78f, h * p), Offset(w * 0.91f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+fun MoonGlyph(
+    color: Color,
+    modifier: Modifier = Modifier.size(18.dp)
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val moon = Path().apply {
+            moveTo(w * 0.72f, h * 0.64f)
+            cubicTo(w * 0.50f, h * 0.76f, w * 0.24f, h * 0.56f, w * 0.34f, h * 0.30f)
+            cubicTo(w * 0.38f, h * 0.22f, w * 0.45f, h * 0.16f, w * 0.52f, h * 0.14f)
+            cubicTo(w * 0.24f, h * 0.18f, w * 0.12f, h * 0.48f, w * 0.24f, h * 0.72f)
+            cubicTo(w * 0.36f, h * 0.92f, w * 0.66f, h * 0.90f, w * 0.82f, h * 0.70f)
+            cubicTo(w * 0.79f, h * 0.68f, w * 0.75f, h * 0.66f, w * 0.72f, h * 0.64f)
+            close()
+        }
+        drawPath(moon, color = color, style = stroke)
+    }
+}
+
+@Composable
+fun EditorialEyebrow(
+    text: String,
+    withLeadingDash: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalPocketColors.current
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (withLeadingDash) {
+            Box(
+                modifier = Modifier
+                    .width(18.dp)
+                    .height(1.5.dp)
+                    .background(colors.textSecondary.copy(alpha = 0.65f))
+            )
+        }
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            fontSize = 11.sp,
+            letterSpacing = 1.6.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textSecondary
+        )
     }
 }

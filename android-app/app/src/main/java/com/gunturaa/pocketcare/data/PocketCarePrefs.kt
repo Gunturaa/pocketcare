@@ -6,16 +6,28 @@ import android.os.Build
 class PocketCarePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("pocketcare_prefs", Context.MODE_PRIVATE)
 
+    init {
+        if (!prefs.getBoolean(KEY_UI_MIGRATED_V4, false)) {
+            prefs.edit()
+                .putBoolean(KEY_DARK_THEME, false)
+                .putString(KEY_THEME_PRESET, AppThemePreset.MONOKROM.id)
+                .putString(KEY_PITA_STYLE, PitaAvatarStyle.DROPLET.id)
+                .putString(KEY_PITA_COLOR, PitaAvatarColor.AUTO.id)
+                .putBoolean(KEY_UI_MIGRATED_V4, true)
+                .apply()
+        }
+    }
+
     var isDarkTheme: Boolean
-        get() = prefs.getBoolean(KEY_DARK_THEME, true)
+        get() = prefs.getBoolean(KEY_DARK_THEME, false)
         set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
 
     var themePreset: AppThemePreset
-        get() = AppThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, AppThemePreset.VIOLET.id))
+        get() = AppThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, AppThemePreset.MONOKROM.id))
         set(value) = prefs.edit().putString(KEY_THEME_PRESET, value.id).apply()
 
     var pitaStyle: PitaAvatarStyle
-        get() = PitaAvatarStyle.fromId(prefs.getString(KEY_PITA_STYLE, PitaAvatarStyle.ROBOT.id))
+        get() = PitaAvatarStyle.fromId(prefs.getString(KEY_PITA_STYLE, PitaAvatarStyle.DROPLET.id))
         set(value) = prefs.edit().putString(KEY_PITA_STYLE, value.id).apply()
 
     var pitaColor: PitaAvatarColor
@@ -164,6 +176,7 @@ class PocketCarePrefs(context: Context) {
     companion object {
         const val DEFAULT_XIAOZHI_OTA = "https://api.tenclass.net/xiaozhi/ota/"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_UI_MIGRATED_V4 = "ui_migrated_v4_editorial"
         private const val KEY_THEME_PRESET = "theme_preset"
         private const val KEY_PITA_STYLE = "pita_avatar_style"
         private const val KEY_PITA_COLOR = "pita_avatar_color"

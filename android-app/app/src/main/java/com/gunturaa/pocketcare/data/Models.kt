@@ -14,7 +14,7 @@ enum class AppTab(val label: String, val labelEn: String) {
     HOME("Beranda", "Home"),
     FINANCE("Keuangan", "Finance"),
     LAPTOP("Laptop", "Laptop"),
-    CHAT("Obrolan", "Chat"),
+    CHAT("Pita", "Pita"),
     DEVICE("Perangkat", "Device");
 
     fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else label
@@ -202,15 +202,15 @@ data class XiaozhiConfig(
 )
 
 enum class AppThemePreset(val id: String, val label: String) {
+    MONOKROM("MONOKROM", "Editorial"),
     VIOLET("VIOLET", "Violet Glow"),
-    MONOKROM("MONOKROM", "Monokrom"),
     MATCHA("MATCHA", "Matcha"),
     SAMUDRA("SAMUDRA", "Samudra"),
     SENJA("SENJA", "Senja");
 
     companion object {
         fun fromId(id: String?): AppThemePreset =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: VIOLET
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: MONOKROM
     }
 }
 

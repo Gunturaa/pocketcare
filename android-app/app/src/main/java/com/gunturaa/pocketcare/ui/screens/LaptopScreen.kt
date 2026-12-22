@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.gunturaa.pocketcare.ui.PocketUiState
+import com.gunturaa.pocketcare.ui.components.EditorialEyebrow
 import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
@@ -50,9 +51,21 @@ fun LaptopScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                EditorialEyebrow(text = "LAPTOP LINUX")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = tr("Kontrol\nlaptopmu.", "Control\nyour laptop."),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.textPrimary
+                )
+            }
+        }
+
         // Laptop Connection Hero Card
         item {
             PocketCard(radius = 24.dp, padding = 20.dp, inverted = true) {

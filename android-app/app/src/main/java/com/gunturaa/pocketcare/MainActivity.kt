@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,8 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +60,8 @@ import com.gunturaa.pocketcare.core.AppUpdater
 import com.gunturaa.pocketcare.core.NowPlayingState
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
+import com.gunturaa.pocketcare.ui.components.BrandDropletGlyph
+import com.gunturaa.pocketcare.ui.components.MoonGlyph
 import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.components.TabGlyph
@@ -153,20 +159,22 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(colors.bg)
                 ) {
-                    // Subtle top atmospheric theme glow inspired by the reference UI
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        colors.glowTop.copy(alpha = if (colors.isDark) 0.42f else 0.50f),
-                                        Color.Transparent
+                    // Optional top glow for colored themes (transparent for crisp Editorial Paper/Obsidian)
+                    if (colors.glowTop.alpha > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(240.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            colors.glowTop.copy(alpha = if (colors.isDark) 0.38f else 0.42f),
+                                            Color.Transparent
+                                        )
                                     )
                                 )
-                            )
-                    )
+                        )
+                    }
 
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
@@ -190,7 +198,7 @@ class MainActivity : ComponentActivity() {
                                         onStop = { viewModel.stopBackgroundMusic() }
                                     )
                                 }
-                                FloatingPillBottomBar(
+                                FloatingEditorialDock(
                                     selected = state.selectedTab,
                                     onSelect = { viewModel.selectTab(it) }
                                 )
@@ -221,6 +229,7 @@ class MainActivity : ComponentActivity() {
                                     onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
                                     onToggleHideBalance = { viewModel.toggleHideBalance() },
                                     onOpenMealScreen = { viewModel.openMealScreen(true) },
+                                    onOpenDeviceSubTab = { subTab, scan -> viewModel.openDeviceTab(subTab, scan) },
                                     onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
                                     onOpenTab = { viewModel.selectTab(it) }
                                 )
@@ -260,10 +269,12 @@ class MainActivity : ComponentActivity() {
                                     onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
                                     onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
                                     onClearHistory = { viewModel.clearVoiceHistory() },
-                                    onPinWidget = { pinXiaozhiWidget() }
+                                    onPinWidget = { pinXiaozhiWidget() },
+                                    onOpenCleanup = { viewModel.openDeviceTab(0, true) }
                                 )
                                 AppTab.DEVICE -> DeviceScreen(
                                     state = state,
+                                    onSelectSubTab = { viewModel.selectDeviceSubTab(it) },
                                     onRunScan = { viewModel.runStorageScan() },
                                     onSelectCategory = { viewModel.selectStorageCategory(it) },
                                     onToggleFile = { viewModel.toggleFileSelection(it) },
@@ -452,12 +463,8 @@ private fun PersistentMusicBar(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(colors.heroStart, colors.heroEnd)
-                )
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+            .background(Color(0xFF0E0E11))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
     ) {
         Row(
             modifier = Modifier
@@ -489,7 +496,7 @@ private fun PersistentMusicBar(
                         else -> tr("Sedang diputar · Tetap bunyi di Home", "Playing · Keeps playing on Home")
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.84f),
+                    color = Color(0xFFA09FA6),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -530,64 +537,94 @@ private fun EditorialTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = "PocketCare",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.ExtraBold,
-            color = colors.textPrimary
-        )
+        // Signature PocketCare + Droplet Wordmark (exact match to mockups #2 & #3)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = "PocketCare",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.6).sp,
+                color = colors.textPrimary
+            )
+            BrandDropletGlyph(
+                color = colors.textPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
 
+        // Circular Editorial Hairline Icon Buttons (Theme toggle + More/Settings)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            HeaderSoftPill(
-                label = if (isDark) tr("Terang", "Light") else tr("Gelap", "Dark"),
-                contentDesc = tr("Ubah mode terang dan gelap", "Toggle light and dark theme"),
-                onClick = onToggleTheme
-            )
-            HeaderSoftPill(
-                label = tr("Atur", "Settings"),
-                contentDesc = tr("Buka semua pengaturan", "Open all settings"),
-                onClick = onOpenSettings
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, CircleShape)
+                    .clickable(onClick = onToggleTheme)
+                    .semantics { contentDescription = "Toggle theme" },
+                contentAlignment = Alignment.Center
+            ) {
+                if (isDark) {
+                    SunGlyph(color = colors.textPrimary)
+                } else {
+                    MoonGlyph(color = colors.textPrimary, modifier = Modifier.size(17.dp))
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, CircleShape)
+                    .clickable(onClick = onOpenSettings)
+                    .semantics { contentDescription = "Settings" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "···",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.textPrimary
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun HeaderSoftPill(
-    label: String,
-    contentDesc: String,
-    onClick: () -> Unit
-) {
-    val colors = LocalPocketColors.current
-    Box(
-        modifier = Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(colors.surface.copy(alpha = 0.88f))
-            .border(1.dp, colors.border, RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = contentDesc }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.textPrimary
-        )
+private fun SunGlyph(color: Color) {
+    Canvas(modifier = Modifier.size(18.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round)
+        drawCircle(color = color, radius = w * 0.21f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+        for (a in 0 until 8) {
+            val rad = Math.toRadians(a * 45.0)
+            val sx = w * 0.5f + (w * 0.31f * kotlin.math.cos(rad)).toFloat()
+            val sy = h * 0.5f + (h * 0.31f * kotlin.math.sin(rad)).toFloat()
+            val ex = w * 0.5f + (w * 0.42f * kotlin.math.cos(rad)).toFloat()
+            val ey = h * 0.5f + (h * 0.42f * kotlin.math.sin(rad)).toFloat()
+            drawLine(color, Offset(sx, sy), Offset(ex, ey), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+        }
     }
 }
 
 @Composable
-private fun FloatingPillBottomBar(
+private fun FloatingEditorialDock(
     selected: AppTab,
     onSelect: (AppTab) -> Unit
 ) {
     val colors = LocalPocketColors.current
     val lang = LocalAppLang.current
+    val dockBg = if (colors.isDark) Color(0xFF141418) else Color(0xFF0C0C0E)
+    val dockBorder = if (colors.isDark) Color(0xFF282832) else Color.Transparent
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -597,9 +634,9 @@ private fun FloatingPillBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(30.dp))
-                .background(colors.surface.copy(alpha = 0.96f))
-                .border(1.dp, colors.border, RoundedCornerShape(30.dp))
+                .clip(RoundedCornerShape(32.dp))
+                .background(dockBg)
+                .border(1.dp, dockBorder, RoundedCornerShape(32.dp))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -612,7 +649,7 @@ private fun FloatingPillBottomBar(
                         .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(24.dp))
                         .clickable { onSelect(tab) }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 3.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -623,19 +660,20 @@ private fun FloatingPillBottomBar(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(if (active) colors.accent else Color.Transparent),
+                                .background(if (active) Color.White else Color.Transparent),
                             contentAlignment = Alignment.Center
                         ) {
                             TabGlyph(
                                 tab = tab,
-                                color = if (active) colors.onAccent else colors.textSecondary
+                                color = if (active) Color(0xFF0C0C0E) else Color(0xFF8C8C96),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         Text(
                             text = tab.labelFor(lang),
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) colors.textPrimary else colors.textSecondary,
+                            color = if (active) Color.White else Color(0xFF8C8C96),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

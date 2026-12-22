@@ -49,6 +49,7 @@ import com.gunturaa.pocketcare.data.WalletAccount
 import com.gunturaa.pocketcare.data.WalletCatalog
 import com.gunturaa.pocketcare.data.WalletKind
 import com.gunturaa.pocketcare.ui.PocketUiState
+import com.gunturaa.pocketcare.ui.components.EditorialEyebrow
 import com.gunturaa.pocketcare.ui.components.EyeToggleIcon
 import com.gunturaa.pocketcare.ui.components.MonoValueText
 import com.gunturaa.pocketcare.ui.components.PocketCard
@@ -95,10 +96,22 @@ fun FinanceScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Gradient Total Balance Hero Card with Eye Sensor Toggle
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                EditorialEyebrow(text = tr("KEUANGAN", "FINANCE"))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = tr("Dompet\nterkendali.", "Wallets\nin control."),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.textPrimary
+                )
+            }
+        }
+
+        // Editorial Obsidian Total Balance Hero Card with Eye Sensor Toggle
         item {
             Box(
                 modifier = Modifier
@@ -114,9 +127,9 @@ fun FinanceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = tr("Total Saldo", "Total Balance"),
+                            text = tr("TOTAL SALDO", "TOTAL BALANCE"),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFEDE9FE)
+                            color = Color(0xFFA09FA6)
                         )
                         EyeToggleIcon(
                             hidden = hide,
@@ -136,7 +149,7 @@ fun FinanceScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(tr("Masuk", "Income"), style = MaterialTheme.typography.bodySmall, color = Color(0xFFDDD6FE))
+                            Text(tr("Masuk", "Income"), style = MaterialTheme.typography.bodySmall, color = Color(0xFFA09FA6))
                             Text(
                                 text = if (hide) "Rp •••••" else ByteFormatter.formatRupiah(totalIn),
                                 style = MaterialTheme.typography.titleSmall,
@@ -145,7 +158,7 @@ fun FinanceScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(tr("Keluar", "Expense"), style = MaterialTheme.typography.bodySmall, color = Color(0xFFDDD6FE))
+                            Text(tr("Keluar", "Expense"), style = MaterialTheme.typography.bodySmall, color = Color(0xFFA09FA6))
                             Text(
                                 text = if (hide) "Rp •••••" else ByteFormatter.formatRupiah(totalOut),
                                 style = MaterialTheme.typography.titleSmall,

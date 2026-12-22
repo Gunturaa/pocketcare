@@ -141,7 +141,7 @@ fun MealScreen(
                         Text(
                             text = "BB ${formatKg(profile.currentWeightKg)} -> ${formatKg(profile.targetWeightKg)} kg",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFEDE9FE)
+                            color = Color(0xFFA09FA6)
                         )
                         StatusTag(
                             label = if (eatenCal >= targetCal) tr("Target Tercapai", "Goal Reached") else "Surplus +400",

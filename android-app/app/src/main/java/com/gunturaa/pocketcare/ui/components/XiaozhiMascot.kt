@@ -65,7 +65,6 @@ fun resolveMascotMood(state: XiaozhiState, emotion: String): MascotMood {
         }
         state == XiaozhiState.CHECKING_OTA || state == XiaozhiState.CONNECTING -> MascotMood.THINKING
         state == XiaozhiState.AWAITING_ACTIVATION -> MascotMood.SURPRISED
-        state == XiaozhiState.DISCONNECTED -> MascotMood.SLEEPY
         em.contains("happy") || em.contains("laugh") || em.contains("excited") -> MascotMood.HAPPY
         em.contains("sad") || em.contains("cry") -> MascotMood.SAD
         em.contains("angry") -> MascotMood.ANGRY
@@ -76,9 +75,10 @@ fun resolveMascotMood(state: XiaozhiState, emotion: String): MascotMood {
 }
 
 /**
- * Pseudo-3D sculpted animated mascot for assistant "Pita".
- * Supports 4 selectable 3D silhouettes (Droplet, Cat, Robot, Orb) and custom glossy colors
- * with radial 3D lighting, specular highlights, ambient ground shadow, and live reactions.
+ * Glossy 3D sculpted mascot for assistant "Pita".
+ * Default DROPLET matches the editorial 3D obsidian droplet character with
+ * curved top tip, soft specular lighting, vertical white pill eyes, subtle smile,
+ * optional waving arm (Home), and sleepy mode (RAM Guard).
  */
 @Composable
 fun XiaozhiMascot(
@@ -88,32 +88,42 @@ fun XiaozhiMascot(
     inverted: Boolean = false,
     avatarStyle: PitaAvatarStyle = PitaAvatarStyle.DROPLET,
     avatarColor: PitaAvatarColor = PitaAvatarColor.AUTO,
+    waving: Boolean = false,
+    forceSleepy: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPocketColors.current
-    val mood = resolveMascotMood(state, emotion)
+    val mood = if (forceSleepy) MascotMood.SLEEPY else resolveMascotMood(state, emotion)
 
     val baseBodyColor = when {
         avatarColor != PitaAvatarColor.AUTO -> Color(avatarColor.hex)
         avatarStyle == PitaAvatarStyle.ROBOT -> Color(0xFFEFF2FA)
+        avatarStyle == PitaAvatarStyle.DROPLET -> Color(0xFF141418)
         inverted && !colors.isDark -> Color(0xFFFAF9F6)
         inverted && colors.isDark -> Color(0xFF111113)
-        colors.isDark -> colors.accent
         else -> colors.accent
     }
     val isLightBody = (baseBodyColor.red * 0.299f + baseBodyColor.green * 0.587f + baseBodyColor.blue * 0.114f) > 0.62f
     val eyeColor = if (isLightBody) Color(0xFF111113) else Color(0xFFFFFFFF)
-    val highlightColor = lerp(baseBodyColor, Color.White, if (isLightBody) 0.72f else 0.36f)
-    val shadowBodyColor = lerp(baseBodyColor, if (avatarStyle == PitaAvatarStyle.ROBOT) Color(0xFF7B86B8) else Color.Black, if (isLightBody) 0.35f else 0.45f)
+    val highlightColor = when {
+        avatarStyle == PitaAvatarStyle.DROPLET && !isLightBody -> Color(0xFF45454E)
+        isLightBody -> lerp(baseBodyColor, Color.White, 0.72f)
+        else -> lerp(baseBodyColor, Color.White, 0.36f)
+    }
+    val shadowBodyColor = when {
+        avatarStyle == PitaAvatarStyle.DROPLET && !isLightBody -> Color(0xFF040406)
+        avatarStyle == PitaAvatarStyle.ROBOT -> Color(0xFF7B86B8)
+        else -> lerp(baseBodyColor, Color.Black, if (isLightBody) 0.35f else 0.50f)
+    }
 
     var blinking by remember { mutableStateOf(false) }
     LaunchedEffect(mood) {
         while (true) {
-            delay(3200)
+            delay(3400)
             if (mood == MascotMood.IDLE || mood == MascotMood.SPEAKING || mood == MascotMood.LISTENING) {
                 blinking = true
-                delay(130)
+                delay(125)
                 blinking = false
             }
         }
@@ -130,7 +140,7 @@ fun XiaozhiMascot(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pita_float"
@@ -148,7 +158,7 @@ fun XiaozhiMascot(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "pita_listen"
@@ -161,6 +171,15 @@ fun XiaozhiMascot(
             repeatMode = RepeatMode.Reverse
         ),
         label = "pita_think"
+    )
+    val waveAngle by infinite.animateFloat(
+        initialValue = -10f,
+        targetValue = 14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pita_wave"
     )
 
     val boxMod = if (onClick != null) {
@@ -176,46 +195,53 @@ fun XiaozhiMascot(
             val cx = w / 2f
             val cy = h / 2f
 
-            // Expanding 3D sonic ring while listening
+            // Expanding sonic ring while listening
             if (mood == MascotMood.LISTENING) {
                 val ringRadius = (w * 0.34f) + (w * 0.16f * listenRing)
-                val ringAlpha = (1f - listenRing) * 0.48f
+                val ringAlpha = (1f - listenRing) * 0.42f
                 drawCircle(
-                    color = baseBodyColor.copy(alpha = ringAlpha),
+                    color = colors.textPrimary.copy(alpha = ringAlpha),
                     radius = ringRadius,
                     center = Offset(cx, cy * 1.02f),
-                    style = Stroke(width = w * 0.03f)
+                    style = Stroke(width = w * 0.025f)
                 )
             }
 
-            // Soft 3D ambient occlusion ground shadow
-            val shadowScale = 1f - 0.12f * floatBob
+            // Soft 3D ambient ground shadow
+            val shadowScale = 1f - 0.10f * floatBob
             drawOval(
-                color = Color.Black.copy(alpha = if (colors.isDark) 0.38f else 0.16f),
-                topLeft = Offset(cx - w * 0.28f * shadowScale, h * 0.87f),
-                size = Size(w * 0.56f * shadowScale, h * 0.085f)
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = if (colors.isDark) 0.45f else 0.18f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, h * 0.91f),
+                    radius = w * 0.34f * shadowScale
+                ),
+                topLeft = Offset(cx - w * 0.32f * shadowScale, h * 0.86f),
+                size = Size(w * 0.64f * shadowScale, h * 0.10f)
             )
 
             val yShift = when (mood) {
-                MascotMood.SPEAKING -> -h * 0.045f * speakBounce - h * 0.015f
-                MascotMood.HAPPY -> -h * 0.04f * speakBounce
-                MascotMood.SLEEPY -> h * 0.015f
-                else -> -h * 0.032f * floatBob
+                MascotMood.SPEAKING -> -h * 0.042f * speakBounce - h * 0.015f
+                MascotMood.HAPPY -> -h * 0.038f * speakBounce
+                MascotMood.SLEEPY -> h * 0.01f
+                else -> -h * 0.028f * floatBob
             }
             val scaleX = when (mood) {
-                MascotMood.SPEAKING -> 1f + 0.035f * speakBounce
+                MascotMood.SPEAKING -> 1f + 0.03f * speakBounce
                 MascotMood.LISTENING -> 1.04f
                 else -> 1f
             }
             val scaleY = when (mood) {
-                MascotMood.SPEAKING -> 1f - 0.025f * speakBounce
-                MascotMood.SLEEPY -> 0.96f
+                MascotMood.SPEAKING -> 1f - 0.02f * speakBounce
+                MascotMood.SLEEPY -> 0.97f
                 else -> 1f
             }
 
             val body3dBrush = Brush.radialGradient(
                 colors = listOf(highlightColor, baseBodyColor, shadowBodyColor),
-                center = Offset(cx - w * 0.14f, h * 0.34f),
+                center = Offset(cx - w * 0.15f, h * 0.38f),
                 radius = w * 0.56f
             )
 
@@ -224,14 +250,32 @@ fun XiaozhiMascot(
                 scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset(cx, cy))
             }) {
                 when (avatarStyle) {
-                    PitaAvatarStyle.DROPLET -> draw3dDropletBody(w, h, cx, body3dBrush)
+                    PitaAvatarStyle.DROPLET -> {
+                        if (waving) {
+                            drawDropletWaveArm(w, h, cx, body3dBrush, waveAngle, colors.textSecondary)
+                        }
+                        draw3dDropletBody(w, h, cx, body3dBrush, colors.isDark)
+                    }
                     PitaAvatarStyle.CAT -> draw3dCatBody(w, h, cx, body3dBrush, highlightColor)
                     PitaAvatarStyle.ROBOT -> draw3dRobotBody(w, h, cx, body3dBrush, baseBodyColor)
                     PitaAvatarStyle.ORB -> draw3dOrbBody(w, h, cx, cy, body3dBrush, highlightColor)
                 }
 
-                // Specular 3D glossy reflection pill on top-left
-                if (avatarStyle != PitaAvatarStyle.ROBOT) {
+                // Soft ceramic specular gloss on upper-left cheek
+                if (avatarStyle == PitaAvatarStyle.DROPLET) {
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (colors.isDark) 0.36f else 0.24f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx - w * 0.13f, h * 0.42f),
+                            radius = w * 0.16f
+                        ),
+                        topLeft = Offset(cx - w * 0.24f, h * 0.31f),
+                        size = Size(w * 0.20f, h * 0.20f)
+                    )
+                } else if (avatarStyle != PitaAvatarStyle.ROBOT) {
                     drawOval(
                         color = Color.White.copy(alpha = if (isLightBody) 0.55f else 0.28f),
                         topLeft = Offset(cx - w * 0.20f, h * 0.34f),
@@ -241,18 +285,18 @@ fun XiaozhiMascot(
 
                 // Expressive eyes
                 val eyeShiftX = if (mood == MascotMood.THINKING) w * 0.045f * thinkLook else 0f
-                val eyeShiftY = if (mood == MascotMood.LISTENING) -h * 0.02f else 0f
+                val eyeShiftY = if (mood == MascotMood.LISTENING) -h * 0.018f else 0f
                 val eyeCenterY = when (avatarStyle) {
                     PitaAvatarStyle.ROBOT -> h * 0.54f
                     PitaAvatarStyle.ORB -> h * 0.52f
                     PitaAvatarStyle.CAT -> h * 0.56f
-                    PitaAvatarStyle.DROPLET -> h * 0.59f
+                    PitaAvatarStyle.DROPLET -> h * 0.585f
                 } + eyeShiftY
                 val effectiveEyeColor = if (avatarStyle == PitaAvatarStyle.ROBOT) Color(0xFFFFFFFF) else eyeColor
-                val leftX = cx - w * 0.115f + eyeShiftX
-                val rightX = cx + w * 0.115f + eyeShiftX
+                val leftX = cx - w * 0.11f + eyeShiftX
+                val rightX = cx + w * 0.11f + eyeShiftX
                 val capW = w * 0.088f
-                val capH = h * 0.175f * eyeOpenScale
+                val capH = h * 0.178f * eyeOpenScale
 
                 drawMascotEyes(
                     mood = mood,
@@ -265,21 +309,79 @@ fun XiaozhiMascot(
                     h = h,
                     eyeColor = effectiveEyeColor
                 )
+
+                // Cute tiny smile arc on Droplet when awake & friendly
+                if (avatarStyle == PitaAvatarStyle.DROPLET &&
+                    (mood == MascotMood.IDLE || mood == MascotMood.HAPPY || mood == MascotMood.SPEAKING)
+                ) {
+                    val smile = Path().apply {
+                        moveTo(cx - w * 0.048f, eyeCenterY + h * 0.125f)
+                        quadraticTo(cx, eyeCenterY + h * 0.158f, cx + w * 0.048f, eyeCenterY + h * 0.125f)
+                    }
+                    drawPath(
+                        smile,
+                        color = effectiveEyeColor.copy(alpha = 0.85f),
+                        style = Stroke(width = w * 0.022f, cap = StrokeCap.Round)
+                    )
+                }
             }
         }
     }
 }
 
-private fun DrawScope.draw3dDropletBody(w: Float, h: Float, cx: Float, brush: Brush) {
+private fun DrawScope.drawDropletWaveArm(
+    w: Float,
+    h: Float,
+    cx: Float,
+    brush: Brush,
+    angle: Float,
+    waveLineColor: Color
+) {
+    withTransform({
+        rotate(degrees = angle, pivot = Offset(cx + w * 0.25f, h * 0.65f))
+    }) {
+        drawLine(
+            brush = brush,
+            start = Offset(cx + w * 0.26f, h * 0.66f),
+            end = Offset(cx + w * 0.43f, h * 0.54f),
+            strokeWidth = w * 0.105f,
+            cap = StrokeCap.Round
+        )
+    }
+    // Two delicate motion arcs above waving hand
+    for (i in 0..1) {
+        val off = i * w * 0.055f
+        val arc = Path().apply {
+            moveTo(cx + w * 0.34f + off, h * 0.38f - off * 0.3f)
+            quadraticTo(cx + w * 0.43f + off, h * 0.41f, cx + w * 0.45f + off, h * 0.48f)
+        }
+        drawPath(
+            arc,
+            color = waveLineColor.copy(alpha = 0.45f - i * 0.15f),
+            style = Stroke(width = w * 0.022f, cap = StrokeCap.Round)
+        )
+    }
+}
+
+private fun DrawScope.draw3dDropletBody(w: Float, h: Float, cx: Float, brush: Brush, isDark: Boolean) {
+    // Organic sculpted teardrop curving gently toward upper-right like the PocketCare editorial reference
     val droplet = Path().apply {
-        moveTo(cx, h * 0.11f)
-        cubicTo(cx + w * 0.14f, h * 0.24f, cx + w * 0.36f, h * 0.44f, cx + w * 0.33f, h * 0.65f)
-        cubicTo(cx + w * 0.30f, h * 0.83f, cx + w * 0.16f, h * 0.87f, cx, h * 0.87f)
-        cubicTo(cx - w * 0.16f, h * 0.87f, cx - w * 0.30f, h * 0.83f, cx - w * 0.33f, h * 0.65f)
-        cubicTo(cx - w * 0.36f, h * 0.44f, cx - w * 0.14f, h * 0.24f, cx, h * 0.11f)
+        moveTo(cx + w * 0.09f, h * 0.09f)
+        cubicTo(cx + w * 0.14f, h * 0.25f, cx + w * 0.35f, h * 0.42f, cx + w * 0.33f, h * 0.64f)
+        cubicTo(cx + w * 0.31f, h * 0.81f, cx + w * 0.17f, h * 0.88f, cx, h * 0.88f)
+        cubicTo(cx - w * 0.18f, h * 0.88f, cx - w * 0.33f, h * 0.80f, cx - w * 0.34f, h * 0.62f)
+        cubicTo(cx - w * 0.35f, h * 0.42f, cx - w * 0.14f, h * 0.22f, cx + w * 0.09f, h * 0.09f)
         close()
     }
     drawPath(droplet, brush = brush)
+    if (isDark) {
+        // Subtle rim glow on dark mode so obsidian droplet separates crisply from #08080A canvas
+        drawPath(
+            droplet,
+            color = Color.White.copy(alpha = 0.18f),
+            style = Stroke(width = w * 0.018f)
+        )
+    }
 }
 
 private fun DrawScope.draw3dCatBody(w: Float, h: Float, cx: Float, brush: Brush, highlight: Color) {
@@ -297,10 +399,8 @@ private fun DrawScope.draw3dCatBody(w: Float, h: Float, cx: Float, brush: Brush,
     }
     drawPath(leftEar, brush = brush)
     drawPath(rightEar, brush = brush)
-    // Inner ear accent
     drawCircle(color = highlight.copy(alpha = 0.45f), radius = w * 0.045f, center = Offset(cx - w * 0.21f, h * 0.28f))
     drawCircle(color = highlight.copy(alpha = 0.45f), radius = w * 0.045f, center = Offset(cx + w * 0.21f, h * 0.28f))
-    // Sculpted 3D rounded head
     drawRoundRect(
         brush = brush,
         topLeft = Offset(cx - w * 0.34f, h * 0.26f),
@@ -311,7 +411,6 @@ private fun DrawScope.draw3dCatBody(w: Float, h: Float, cx: Float, brush: Brush,
 
 private fun DrawScope.draw3dRobotBody(w: Float, h: Float, cx: Float, brush: Brush, accent: Color) {
     val antennaTint = lerp(accent, Color.White, 0.35f)
-    // Twin angled antennas like the 3D AI companion reference
     drawLine(
         color = antennaTint,
         start = Offset(cx - w * 0.22f, h * 0.16f),
@@ -336,44 +435,16 @@ private fun DrawScope.draw3dRobotBody(w: Float, h: Float, cx: Float, brush: Brus
         radius = w * 0.052f,
         center = Offset(cx + w * 0.23f, h * 0.14f)
     )
-
-    // 3D Headphone ear pods on left & right
-    drawOval(
-        brush = brush,
-        topLeft = Offset(cx - w * 0.43f, h * 0.44f),
-        size = Size(w * 0.13f, h * 0.22f)
-    )
-    drawOval(
-        brush = brush,
-        topLeft = Offset(cx + w * 0.30f, h * 0.44f),
-        size = Size(w * 0.13f, h * 0.22f)
-    )
-
-    // Sculpted 3D rounded pearl head
-    drawOval(
-        brush = brush,
-        topLeft = Offset(cx - w * 0.37f, h * 0.24f),
-        size = Size(w * 0.74f, h * 0.60f)
-    )
-    // Soft top glossy dome highlight
-    drawOval(
-        color = Color.White.copy(alpha = 0.55f),
-        topLeft = Offset(cx - w * 0.18f, h * 0.27f),
-        size = Size(w * 0.32f, h * 0.07f)
-    )
-
-    // Deep glossy curved obsidian glass visor
+    drawOval(brush = brush, topLeft = Offset(cx - w * 0.43f, h * 0.44f), size = Size(w * 0.13f, h * 0.22f))
+    drawOval(brush = brush, topLeft = Offset(cx + w * 0.30f, h * 0.44f), size = Size(w * 0.13f, h * 0.22f))
+    drawOval(brush = brush, topLeft = Offset(cx - w * 0.37f, h * 0.24f), size = Size(w * 0.74f, h * 0.60f))
+    drawOval(color = Color.White.copy(alpha = 0.55f), topLeft = Offset(cx - w * 0.18f, h * 0.27f), size = Size(w * 0.32f, h * 0.07f))
     drawRoundRect(
-        brush = Brush.verticalGradient(
-            listOf(Color(0xFF141226), Color(0xFF07070F)),
-            startY = h * 0.38f,
-            endY = h * 0.72f
-        ),
+        brush = Brush.verticalGradient(listOf(Color(0xFF141226), Color(0xFF07070F)), startY = h * 0.38f, endY = h * 0.72f),
         topLeft = Offset(cx - w * 0.27f, h * 0.39f),
         size = Size(w * 0.54f, h * 0.32f),
         cornerRadius = CornerRadius(w * 0.16f, w * 0.16f)
     )
-    // Subtle curved glass sheen
     drawLine(
         color = Color.White.copy(alpha = 0.26f),
         start = Offset(cx - w * 0.17f, h * 0.43f),
@@ -384,19 +455,13 @@ private fun DrawScope.draw3dRobotBody(w: Float, h: Float, cx: Float, brush: Brus
 }
 
 private fun DrawScope.draw3dOrbBody(w: Float, h: Float, cx: Float, cy: Float, brush: Brush, highlight: Color) {
-    // 3D planetary halo ring behind/around orb
     drawOval(
         color = highlight.copy(alpha = 0.45f),
         topLeft = Offset(cx - w * 0.44f, cy - h * 0.06f),
         size = Size(w * 0.88f, h * 0.22f),
         style = Stroke(width = w * 0.045f)
     )
-    // Main 3D glossy sphere
-    drawCircle(
-        brush = brush,
-        radius = w * 0.34f,
-        center = Offset(cx, cy + h * 0.02f)
-    )
+    drawCircle(brush = brush, radius = w * 0.34f, center = Offset(cx, cy + h * 0.02f))
 }
 
 private fun DrawScope.drawMascotEyes(
@@ -425,8 +490,8 @@ private fun DrawScope.drawMascotEyes(
             for (ex in listOf(leftX, rightX)) {
                 drawLine(
                     color = eyeColor,
-                    start = Offset(ex - capW * 0.55f, eyeY),
-                    end = Offset(ex + capW * 0.55f, eyeY),
+                    start = Offset(ex - capW * 0.58f, eyeY),
+                    end = Offset(ex + capW * 0.58f, eyeY),
                     strokeWidth = w * 0.055f,
                     cap = StrokeCap.Round
                 )
@@ -453,32 +518,12 @@ private fun DrawScope.drawMascotEyes(
             drawCircle(color = eyeColor, radius = r, center = Offset(rightX, eyeY))
         }
         MascotMood.ANGRY -> {
-            drawRoundRect(
-                color = eyeColor,
-                topLeft = Offset(leftX - capW / 2f, eyeY - capH * 0.35f),
-                size = Size(capW, capH * 0.72f),
-                cornerRadius = CornerRadius(capW / 2f, capW / 2f)
-            )
-            drawRoundRect(
-                color = eyeColor,
-                topLeft = Offset(rightX - capW / 2f, eyeY - capH * 0.35f),
-                size = Size(capW, capH * 0.72f),
-                cornerRadius = CornerRadius(capW / 2f, capW / 2f)
-            )
+            drawRoundRect(color = eyeColor, topLeft = Offset(leftX - capW / 2f, eyeY - capH * 0.35f), size = Size(capW, capH * 0.72f), cornerRadius = CornerRadius(capW / 2f, capW / 2f))
+            drawRoundRect(color = eyeColor, topLeft = Offset(rightX - capW / 2f, eyeY - capH * 0.35f), size = Size(capW, capH * 0.72f), cornerRadius = CornerRadius(capW / 2f, capW / 2f))
         }
         MascotMood.SAD -> {
-            drawRoundRect(
-                color = eyeColor,
-                topLeft = Offset(leftX - capW / 2f, eyeY - capH * 0.25f),
-                size = Size(capW, capH * 0.65f),
-                cornerRadius = CornerRadius(capW / 2f, capW / 2f)
-            )
-            drawRoundRect(
-                color = eyeColor,
-                topLeft = Offset(rightX - capW / 2f, eyeY - capH * 0.25f),
-                size = Size(capW, capH * 0.65f),
-                cornerRadius = CornerRadius(capW / 2f, capW / 2f)
-            )
+            drawRoundRect(color = eyeColor, topLeft = Offset(leftX - capW / 2f, eyeY - capH * 0.25f), size = Size(capW, capH * 0.65f), cornerRadius = CornerRadius(capW / 2f, capW / 2f))
+            drawRoundRect(color = eyeColor, topLeft = Offset(rightX - capW / 2f, eyeY - capH * 0.25f), size = Size(capW, capH * 0.65f), cornerRadius = CornerRadius(capW / 2f, capW / 2f))
         }
         else -> {
             val finalH = if (mood == MascotMood.SPEAKING) capH * 1.06f else capH

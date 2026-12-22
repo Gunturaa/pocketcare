@@ -45,20 +45,20 @@ data class PocketColors(
 )
 
 val EditorialLightColors = PocketColors(
-    bg = Color(0xFFFAF9F6),
+    bg = Color(0xFFF7F5F0),
     surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFF0EFEA),
-    border = Color(0xFFE4E2DC),
-    invertedSurface = Color(0xFF111113),
-    onInvertedPrimary = Color(0xFFFAF9F6),
-    onInvertedSecondary = Color(0xFFB4B4BC),
+    surfaceVariant = Color(0xFFEFECE5),
+    border = Color(0xFFE8E4DC),
+    invertedSurface = Color(0xFF0C0C0E),
+    onInvertedPrimary = Color(0xFFFFFFFF),
+    onInvertedSecondary = Color(0xFFA09FA6),
     textPrimary = Color(0xFF111113),
-    textSecondary = Color(0xFF52525B),
-    accent = Color(0xFF111113),
+    textSecondary = Color(0xFF6B6964),
+    accent = Color(0xFF0E0E10),
     onAccent = Color(0xFFFFFFFF),
-    heroStart = Color(0xFF18181B),
-    heroEnd = Color(0xFF27272A),
-    glowTop = Color(0xFFE7E5E4),
+    heroStart = Color(0xFF0C0C0E),
+    heroEnd = Color(0xFF18181C),
+    glowTop = Color(0x00000000),
     success = Color(0xFF166534),
     warning = Color(0xFF92400E),
     danger = Color(0xFFB91C1C),
@@ -69,20 +69,20 @@ val EditorialLightColors = PocketColors(
 )
 
 val EditorialDarkColors = PocketColors(
-    bg = Color(0xFF09090B),
-    surface = Color(0xFF161619),
-    surfaceVariant = Color(0xFF232328),
-    border = Color(0xFF2C2C33),
-    invertedSurface = Color(0xFFF5F4F0),
+    bg = Color(0xFF08080A),
+    surface = Color(0xFF131317),
+    surfaceVariant = Color(0xFF1D1D23),
+    border = Color(0xFF27272F),
+    invertedSurface = Color(0xFFF5F3EE),
     onInvertedPrimary = Color(0xFF111113),
-    onInvertedSecondary = Color(0xFF52525B),
-    textPrimary = Color(0xFFF5F4F0),
-    textSecondary = Color(0xFFA1A1AA),
-    accent = Color(0xFFF5F4F0),
-    onAccent = Color(0xFF111113),
-    heroStart = Color(0xFF27272A),
-    heroEnd = Color(0xFF3F3F46),
-    glowTop = Color(0xFF27272A),
+    onInvertedSecondary = Color(0xFF5C5A55),
+    textPrimary = Color(0xFFF7F6F2),
+    textSecondary = Color(0xFF9A9AA2),
+    accent = Color(0xFFF7F6F2),
+    onAccent = Color(0xFF0C0C0E),
+    heroStart = Color(0xFF141418),
+    heroEnd = Color(0xFF1D1D23),
+    glowTop = Color(0x00000000),
     success = Color(0xFF4ADE80),
     warning = Color(0xFFFBBF24),
     danger = Color(0xFFF87171),
@@ -235,22 +235,22 @@ fun resolvePocketColors(preset: AppThemePreset, darkTheme: Boolean): PocketColor
     }
 }
 
-val LocalPocketColors = staticCompositionLocalOf { VioletDarkColors }
+val LocalPocketColors = staticCompositionLocalOf { EditorialLightColors }
 
 private val PocketTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 28.sp,
-        lineHeight = 33.sp,
-        letterSpacing = (-0.8).sp
+        fontSize = 36.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-1.4).sp
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.5).sp
+        fontSize = 24.sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.7).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
