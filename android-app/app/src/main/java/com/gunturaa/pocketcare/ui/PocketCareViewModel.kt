@@ -122,7 +122,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update {
                 it.copy(
                     xiaozhiState = nextState,
-                    xiaozhiError = if (nextState == XiaozhiState.READY) null else it.xiaozhiError,
+                    xiaozhiError = if (nextState == XiaozhiState.READY || nextState == XiaozhiState.CONNECTING) null else it.xiaozhiError,
                     xiaozhiActivationCode = if (nextState == XiaozhiState.READY) null else it.xiaozhiActivationCode
                 )
             }
@@ -138,6 +138,18 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         },
         onExecuteMcpTool = { name, args ->
             executeMcpTool(name, args)
+        },
+        onRefreshConfig = {
+            val current = prefs.getXiaozhiConfig()
+            val ota = xiaozhiOtaClient.checkOta(current)
+            if (ota.ok && ota.activationCode == null && ota.wsUrl.isNotBlank()) {
+                val fresh = current.copy(wsUrl = ota.wsUrl, wsToken = ota.wsToken)
+                prefs.saveXiaozhiConfig(fresh)
+                _uiState.update { it.copy(xiaozhiConfig = fresh) }
+                fresh
+            } else {
+                null
+            }
         }
     )
 
@@ -146,7 +158,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     override fun onCleared() {
-        xiaozhiClient.disconnect()
+        xiaozhiClient.shutdown()
         super.onCleared()
     }
 

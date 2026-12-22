@@ -184,12 +184,22 @@ fun VoiceScreen(
                                 }
                             }
                             XiaozhiState.CHECKING_OTA, XiaozhiState.CONNECTING -> {
-                                PrimaryActionButton(
-                                    text = "${xzState.label}...",
-                                    onClick = {},
-                                    enabled = false,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    PrimaryActionButton(
+                                        text = "${xzState.label}...",
+                                        onClick = {},
+                                        enabled = false,
+                                        modifier = Modifier.weight(1.3f)
+                                    )
+                                    SecondaryActionButton(
+                                        text = "Batal",
+                                        onClick = onDisconnectXiaozhi,
+                                        modifier = Modifier.weight(0.7f)
+                                    )
+                                }
                             }
                             XiaozhiState.READY -> {
                                 Row(

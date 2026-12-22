@@ -10,12 +10,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import base64
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
 import subprocess
 import time
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config" / "pocketcare-agent"
@@ -145,18 +147,71 @@ def toggle_mute() -> tuple[bool, str]:
     return False, "Tool pactl tidak tersedia."
 
 
-def play_music_on_linux(query: str) -> tuple[bool, str]:
-    cleaned = query.strip()
+def find_first_youtube_video_id(query: str) -> str | None:
+    encoded = urllib.parse.quote_plus(query)
+    search_url = f"https://www.youtube.com/results?search_query={encoded}"
+    req = urllib.request.Request(
+        search_url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+            "Accept-Language": "id,en;q=0.9",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            html = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+        match = re.search(r'"videoId":"([a-zA-Z0-9_-]{11})"', html)
+        return match.group(1) if match else None
+    except Exception:
+        return None
+
+
+def play_music_on_linux(query: str, source: str = "") -> tuple[bool, str]:
+    raw = query.strip()
+    lower = raw.lower()
+    use_spotify = source.lower() == "spotify" or "spotify" in lower
+
+    cleaned = re.sub(r"\b(di\s+)?(youtube|spotify|yt|musik|music)\b", " ", raw, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
     if not cleaned:
+        if use_spotify and shutil.which("spotify"):
+            players = [p for p in list_mpris_players() if "spotify" in p.lower()]
+            if players:
+                return control_media("play_pause")
+            subprocess.Popen(["spotify"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True, "Membuka aplikasi Spotify di laptop."
         return control_media("play_pause")
 
+    if use_spotify:
+        encoded = urllib.parse.quote(cleaned)
+        target_uri = f"spotify:search:{encoded}" if shutil.which("spotify") else f"https://open.spotify.com/search/{encoded}"
+        try:
+            subprocess.Popen(["xdg-open", target_uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True, f"Membuka '{cleaned}' di Spotify laptop."
+        except Exception as exc:
+            return False, f"Gagal membuka Spotify: {exc}"
+
+    video_id = find_first_youtube_video_id(cleaned)
+    if video_id:
+        watch_url = f"https://www.youtube.com/watch?v={video_id}"
+        try:
+            browser = shutil.which("google-chrome") or shutil.which("xdg-open")
+            if browser and browser.endswith("google-chrome"):
+                subprocess.Popen([browser, watch_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen(["xdg-open", watch_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True, f"Langsung memutar '{cleaned}' di YouTube laptop."
+        except Exception as exc:
+            return False, f"Gagal membuka YouTube: {exc}"
+
     encoded = urllib.parse.quote_plus(cleaned)
-    url = f"https://music.youtube.com/search?q={encoded}"
+    fallback_url = f"https://www.youtube.com/results?search_query={encoded}"
     try:
-        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True, f"Membuka pencarian musik '{cleaned}' di laptop Linux."
+        subprocess.Popen(["xdg-open", fallback_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True, f"Membuka pencarian YouTube '{cleaned}' di laptop."
     except Exception as exc:
-        return False, f"Gagal membuka browser musik: {exc}"
+        return False, f"Gagal membuka YouTube: {exc}"
 
 
 def open_allowed_app(app_key: str) -> tuple[bool, str]:
@@ -405,7 +460,10 @@ def make_handler(expected_token: str):
                 ok, msg = control_media(cmd)
                 self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
             elif action == "play_music":
-                ok, msg = play_music_on_linux(str(payload.get("query", "")))
+                ok, msg = play_music_on_linux(
+                    str(payload.get("query", "")),
+                    str(payload.get("source", ""))
+                )
                 self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
             elif action == "set_volume":
                 ok, msg = set_volume(int(payload.get("value", 50)))

@@ -20,26 +20,45 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Native Xiaozhi AI WebSocket + Pure-Java Opus Audio + Device-Side MCP Client.
- * Uses a dedicated audio playback queue thread so AudioTrack.write never blocks OkHttp ping/pong.
+ *
+ * Stability architecture:
+ * - Dedicated AudioTrack queue thread so speaker writes never stall OkHttp's reader thread.
+ * - Dedicated MCP worker thread so slow tools (Linux YouTube/GAS) never stall WebSocket frames.
+ * - Identity guard (`ws !== webSocket`) prevents stale closing sockets from nuking new sessions.
+ * - No aggressive client pingInterval (OkHttp still replies to server pings automatically).
+ * - Automatic background reconnect with exponential backoff + OTA token refresh on idle drops.
  */
 class XiaozhiClient(
     private val onStateChanged: (XiaozhiState) -> Unit,
     private val onEmotionChanged: (String) -> Unit,
     private val onTranscript: (isUser: Boolean, text: String, tag: String?) -> Unit,
     private val onError: (String) -> Unit,
-    private val onExecuteMcpTool: (name: String, args: JSONObject) -> Pair<Boolean, String>
+    private val onExecuteMcpTool: (name: String, args: JSONObject) -> Pair<Boolean, String>,
+    private val onRefreshConfig: (() -> XiaozhiConfig?)? = null
 ) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(45, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
+
+    private val reconnectExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "PocketCare-Xiaozhi-Reconnect").apply { isDaemon = true }
+    }
+    private val mcpExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "PocketCare-Xiaozhi-MCP").apply { isDaemon = true }
+    }
+
+    private val socketLock = Any()
 
     @Volatile
     private var webSocket: WebSocket? = null
@@ -59,6 +78,13 @@ class XiaozhiClient(
     @Volatile
     private var pendingTextAfterHello: String? = null
 
+    @Volatile
+    private var reconnectFuture: ScheduledFuture<*>? = null
+
+    private val shouldStayConnected = AtomicBoolean(false)
+    private val isHelloCompleted = AtomicBoolean(false)
+    private val reconnectAttempt = AtomicInteger(0)
+
     private val isRecording = AtomicBoolean(false)
     private var recordThread: Thread? = null
 
@@ -72,18 +98,25 @@ class XiaozhiClient(
     @Volatile
     private var serverFrameDurationMs: Int = 60
 
-    fun isConnected(): Boolean = webSocket != null
+    fun isConnected(): Boolean = webSocket != null && isHelloCompleted.get()
 
     fun connect(
         config: XiaozhiConfig,
         startListeningOnReady: Boolean = false,
         sendTextOnReady: String? = null
     ) {
-        disconnect(silent = true)
+        cancelScheduledReconnect()
+        closeCurrentSocketOnly()
         lastConfig = config
+        shouldStayConnected.set(true)
+        reconnectAttempt.set(0)
         pendingStartListeningAfterHello = startListeningOnReady
         pendingTextAfterHello = sendTextOnReady
+        openSocket(config)
+    }
 
+    private fun openSocket(config: XiaozhiConfig) {
+        isHelloCompleted.set(false)
         val targetUrl = config.wsUrl.ifBlank { XiaozhiOtaClient.DEFAULT_WS_URL }
         onStateChanged(XiaozhiState.CONNECTING)
 
@@ -96,8 +129,13 @@ class XiaozhiClient(
             builder.header("Authorization", "Bearer ${config.wsToken}")
         }
 
-        webSocket = http.newWebSocket(builder.build(), object : WebSocketListener() {
+        val listener = object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                val isCurrent = synchronized(socketLock) { ws === webSocket }
+                if (!isCurrent) {
+                    ws.close(1000, "Stale socket")
+                    return
+                }
                 Log.d(TAG, "WebSocket opened: $targetUrl")
                 val hello = JSONObject().apply {
                     put("type", "hello")
@@ -118,11 +156,12 @@ class XiaozhiClient(
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
+                if (!synchronized(socketLock) { ws === webSocket }) return
                 handleServerJson(ws, text)
             }
 
             override fun onMessage(ws: WebSocket, bytes: ByteString) {
-                // Non-blocking enqueue so OkHttp's reader thread stays responsive for pong/JSON.
+                if (!synchronized(socketLock) { ws === webSocket }) return
                 val packet = bytes.toByteArray()
                 if (packet.isNotEmpty() && !audioQueue.offer(packet)) {
                     audioQueue.poll()
@@ -131,55 +170,135 @@ class XiaozhiClient(
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                Log.w(TAG, "WebSocket failure: ${t.message}")
-                stopListening(sendStopEvent = false)
-                stopPlaybackThread()
-                webSocket = null
-                onStateChanged(XiaozhiState.DISCONNECTED)
-                val msg = t.message.orEmpty()
-                val isIdleDrop = msg.contains("pong", ignoreCase = true) ||
-                    msg.contains("EOF", ignoreCase = true) ||
-                    msg.contains("reset", ignoreCase = true)
-                if (isIdleDrop) {
-                    onError("Sesi Xiaozhi masuk mode istirahat. Ketuk Mulai Bicara atau Hubungkan untuk lanjut.")
-                } else {
-                    val codeInfo = response?.code?.let { " (HTTP $it)" } ?: ""
-                    onError("Koneksi Xiaozhi terputus$codeInfo: ${msg.ifBlank { t.javaClass.simpleName }}")
-                }
+                val isCurrent = synchronized(socketLock) { ws === webSocket }
+                if (!isCurrent) return
+                Log.w(TAG, "WebSocket failure: ${t.message} (http=${response?.code})")
+                handleActiveSocketDrop(
+                    ws = ws,
+                    reason = t.message.orEmpty().ifBlank { t.javaClass.simpleName },
+                    httpCode = response?.code
+                )
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                val isCurrent = synchronized(socketLock) { ws === webSocket }
+                if (!isCurrent) return
                 Log.d(TAG, "WebSocket closed ($code): $reason")
-                stopListening(sendStopEvent = false)
-                stopPlaybackThread()
+                handleActiveSocketDrop(ws = ws, reason = reason.ifBlank { "closed($code)" }, httpCode = null)
+            }
+        }
+
+        synchronized(socketLock) {
+            webSocket = http.newWebSocket(builder.build(), listener)
+        }
+    }
+
+    private fun handleActiveSocketDrop(ws: WebSocket, reason: String, httpCode: Int?) {
+        val cleared = synchronized(socketLock) {
+            if (ws !== webSocket) {
+                false
+            } else {
                 webSocket = null
+                true
+            }
+        }
+        if (!cleared) return
+        stopListening(sendStopEvent = false)
+        stopPlaybackThread()
+        isHelloCompleted.set(false)
+        sessionId = ""
+
+        if (!shouldStayConnected.get()) {
+            onStateChanged(XiaozhiState.DISCONNECTED)
+            return
+        }
+
+        val attempt = reconnectAttempt.incrementAndGet()
+        if (attempt > MAX_RECONNECT_ATTEMPTS) {
+            shouldStayConnected.set(false)
+            onStateChanged(XiaozhiState.DISCONNECTED)
+            val codeInfo = httpCode?.let { " (HTTP $it)" } ?: ""
+            onError("Koneksi Xiaozhi terputus$codeInfo: $reason. Ketuk Hubungkan untuk mencoba lagi.")
+            return
+        }
+
+        val delayMs = RECONNECT_DELAYS_MS[(attempt - 1).coerceAtMost(RECONNECT_DELAYS_MS.lastIndex)]
+        Log.d(TAG, "Scheduling auto-reconnect #$attempt in ${delayMs}ms (reason=$reason)")
+        onStateChanged(XiaozhiState.CONNECTING)
+
+        cancelScheduledReconnect()
+        val shouldRefreshOta = (httpCode == 401 || httpCode == 403) || attempt >= 2
+        reconnectFuture = reconnectExecutor.schedule({
+            if (!shouldStayConnected.get()) return@schedule
+            var cfg = lastConfig
+            if (shouldRefreshOta && onRefreshConfig != null) {
+                val refreshed = try {
+                    onRefreshConfig.invoke()
+                } catch (_: Exception) {
+                    null
+                }
+                if (refreshed != null && refreshed.wsUrl.isNotBlank()) {
+                    cfg = refreshed
+                    lastConfig = refreshed
+                }
+            }
+            if (cfg != null && cfg.wsUrl.isNotBlank() && shouldStayConnected.get()) {
+                openSocket(cfg)
+            } else {
+                shouldStayConnected.set(false)
                 onStateChanged(XiaozhiState.DISCONNECTED)
             }
-        })
+        }, delayMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun closeCurrentSocketOnly() {
+        stopListening(sendStopEvent = false)
+        stopPlaybackThread()
+        val oldWs = synchronized(socketLock) {
+            val prev = webSocket
+            webSocket = null
+            prev
+        }
+        isHelloCompleted.set(false)
+        sessionId = ""
+        oldWs?.close(1000, "Replacing socket")
+    }
+
+    private fun cancelScheduledReconnect() {
+        reconnectFuture?.cancel(false)
+        reconnectFuture = null
     }
 
     fun disconnect(silent: Boolean = false) {
+        shouldStayConnected.set(false)
+        cancelScheduledReconnect()
         pendingStartListeningAfterHello = false
         pendingTextAfterHello = null
-        stopListening(sendStopEvent = false)
-        stopPlaybackThread()
-        webSocket?.close(1000, "User disconnected")
-        webSocket = null
-        sessionId = ""
+        closeCurrentSocketOnly()
         if (!silent) {
             onStateChanged(XiaozhiState.DISCONNECTED)
         }
     }
 
+    fun shutdown() {
+        disconnect(silent = true)
+        reconnectExecutor.shutdownNow()
+        mcpExecutor.shutdownNow()
+    }
+
     @SuppressLint("MissingPermission")
     fun startListening() {
         val ws = webSocket
-        if (ws == null) {
-            val cfg = lastConfig
-            if (cfg != null && cfg.wsUrl.isNotBlank()) {
-                connect(cfg, startListeningOnReady = true)
-            } else {
-                onError("Xiaozhi belum terhubung. Ketuk Hubungkan Xiaozhi terlebih dahulu.")
+        if (ws == null || !isHelloCompleted.get()) {
+            pendingStartListeningAfterHello = true
+            if (ws == null) {
+                val cfg = lastConfig
+                if (cfg != null && cfg.wsUrl.isNotBlank()) {
+                    connect(cfg, startListeningOnReady = true)
+                } else {
+                    pendingStartListeningAfterHello = false
+                    onError("Xiaozhi belum terhubung. Ketuk Hubungkan Xiaozhi terlebih dahulu.")
+                }
             }
             return
         }
@@ -230,17 +349,17 @@ class XiaozhiClient(
                 val opusOut = ByteArray(1275)
 
                 recorder.startRecording()
-                while (isRecording.get() && webSocket != null) {
+                while (isRecording.get() && webSocket === ws) {
                     var offset = 0
                     while (offset < frameSamples && isRecording.get()) {
                         val read = recorder.read(pcmFrame, offset, frameSamples - offset)
                         if (read <= 0) break
                         offset += read
                     }
-                    if (offset == frameSamples && isRecording.get()) {
+                    if (offset == frameSamples && isRecording.get() && webSocket === ws) {
                         val encodedLen = encoder.encode(pcmFrame, 0, frameSamples, opusOut, 0, opusOut.size)
                         if (encodedLen > 0) {
-                            webSocket?.send(opusOut.toByteString(0, encodedLen))
+                            ws.send(opusOut.toByteString(0, encodedLen))
                         }
                     }
                 }
@@ -274,16 +393,21 @@ class XiaozhiClient(
                 put("state", "stop")
             }
             webSocket?.send(stopMsg.toString())
-            onStateChanged(XiaozhiState.READY)
+            if (isHelloCompleted.get()) {
+                onStateChanged(XiaozhiState.READY)
+            }
         }
     }
 
     fun sendTextUtterance(text: String) {
         val ws = webSocket
-        if (ws == null) {
-            val cfg = lastConfig
-            if (cfg != null && cfg.wsUrl.isNotBlank()) {
-                connect(cfg, sendTextOnReady = text)
+        if (ws == null || !isHelloCompleted.get()) {
+            pendingTextAfterHello = text
+            if (ws == null) {
+                val cfg = lastConfig
+                if (cfg != null && cfg.wsUrl.isNotBlank()) {
+                    connect(cfg, sendTextOnReady = text)
+                }
             }
             return
         }
@@ -322,6 +446,8 @@ class XiaozhiClient(
                     val audio = json.optJSONObject("audio_params")
                     serverSampleRate = audio?.optInt("sample_rate", 24000) ?: 24000
                     serverFrameDurationMs = audio?.optInt("frame_duration", 60) ?: 60
+                    reconnectAttempt.set(0)
+                    isHelloCompleted.set(true)
                     Log.d(TAG, "Server hello OK: rate=$serverSampleRate frameMs=$serverFrameDurationMs sid=$sessionId")
                     startPlaybackThread(serverSampleRate, serverFrameDurationMs)
                     onStateChanged(XiaozhiState.READY)
@@ -357,16 +483,12 @@ class XiaozhiClient(
                         "stop" -> {
                             if (!isRecording.get()) {
                                 onStateChanged(XiaozhiState.READY)
-                                if (autoListenEnabled && webSocket != null) {
-                                    Thread {
-                                        try {
-                                            Thread.sleep(350)
-                                            if (autoListenEnabled && webSocket != null && !isRecording.get()) {
-                                                startListening()
-                                            }
-                                        } catch (_: Exception) {
+                                if (autoListenEnabled && webSocket === ws) {
+                                    reconnectExecutor.schedule({
+                                        if (autoListenEnabled && webSocket === ws && isHelloCompleted.get() && !isRecording.get()) {
+                                            startListening()
                                         }
-                                    }.start()
+                                    }, 350, TimeUnit.MILLISECONDS)
                                 }
                             }
                         }
@@ -378,16 +500,24 @@ class XiaozhiClient(
                 }
                 "mcp" -> {
                     val payload = json.optJSONObject("payload") ?: return
-                    val rpcResponse = XiaozhiMcpHandler.handleRpc(payload) { toolName, args ->
-                        onExecuteMcpTool(toolName, args)
-                    }
-                    if (rpcResponse != null) {
-                        val reply = JSONObject().apply {
-                            if (sessionId.isNotBlank()) put("session_id", sessionId)
-                            put("type", "mcp")
-                            put("payload", rpcResponse)
+                    val activeSid = sessionId
+                    // Run MCP tools off OkHttp's reader thread so slow HTTP calls never drop the socket.
+                    mcpExecutor.execute {
+                        try {
+                            val rpcResponse = XiaozhiMcpHandler.handleRpc(payload) { toolName, args ->
+                                onExecuteMcpTool(toolName, args)
+                            }
+                            if (rpcResponse != null && webSocket === ws) {
+                                val reply = JSONObject().apply {
+                                    if (activeSid.isNotBlank()) put("session_id", activeSid)
+                                    put("type", "mcp")
+                                    put("payload", rpcResponse)
+                                }
+                                ws.send(reply.toString())
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "MCP execution failed: ${e.message}")
                         }
-                        ws.send(reply.toString())
                     }
                 }
             }
@@ -475,5 +605,7 @@ class XiaozhiClient(
         private const val TAG = "PocketCareXiaozhi"
         private const val CAPTURE_SAMPLE_RATE = 16000
         private const val CAPTURE_FRAME_MS = 60
+        private const val MAX_RECONNECT_ATTEMPTS = 5
+        private val RECONNECT_DELAYS_MS = longArrayOf(1200L, 2500L, 4000L, 6000L, 8000L)
     }
 }
