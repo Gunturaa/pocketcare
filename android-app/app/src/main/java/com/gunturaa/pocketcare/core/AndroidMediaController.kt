@@ -1,20 +1,14 @@
 package com.gunturaa.pocketcare.core
 
-import android.app.SearchManager
 import android.content.Context
-import android.content.Intent
 import android.media.AudioManager
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
 import android.view.KeyEvent
 
 object AndroidMediaController {
 
     /**
-     * Plays YouTube music directly in the background through the phone speaker without
-     * opening the YouTube app. Falls back to launching the YouTube video only if streaming fails.
+     * Plays YouTube music directly inside PocketCare's embedded audio player through the phone speaker
+     * without launching the external YouTube app.
      */
     fun playMusicOnPhone(context: Context, query: String): String {
         val cleaned = query.trim()
@@ -24,24 +18,8 @@ object AndroidMediaController {
             return dispatchMediaKey(context, "play_pause")
         }
 
-        val (streamOk, streamMsg, resolvedVideoId) = BackgroundMusicPlayer.playFromYouTube(context, cleaned)
-        if (streamOk) {
-            return streamMsg
-        }
-
-        val launched = launchOnMainThread {
-            if (resolvedVideoId != null) {
-                launchDirectYouTubeVideo(context, resolvedVideoId)
-            } else {
-                launchMediaSearchFallback(context, cleaned)
-            }
-        }
-
-        return if (launched) {
-            "Memutar \"$cleaned\" lewat YouTube di HP."
-        } else {
-            streamMsg
-        }
+        val (_, msg, _) = BackgroundMusicPlayer.playFromYouTube(context, cleaned)
+        return msg
     }
 
     fun ensureMediaAudioReady(context: Context) {
@@ -59,94 +37,10 @@ object AndroidMediaController {
         }
     }
 
-    private fun launchDirectYouTubeVideo(context: Context, videoId: String): Boolean {
-        val watchUrl = "https://www.youtube.com/watch?v=$videoId&autoplay=1"
-        val pm = context.packageManager
-
-        val ytPackages = listOf(
-            "com.google.android.youtube",
-            "com.google.android.apps.youtube.music",
-            "app.revanced.android.youtube"
-        )
-        for (pkg in ytPackages) {
-            val installed = try {
-                pm.getPackageInfo(pkg, 0)
-                true
-            } catch (_: Exception) {
-                false
-            }
-            if (installed) {
-                val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(watchUrl)).apply {
-                    setPackage(pkg)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                try {
-                    context.startActivity(appIntent)
-                    return true
-                } catch (_: Exception) {
-                }
-            }
-        }
-
-        return try {
-            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://m.youtube.com/watch?v=$videoId")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(webIntent)
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun launchMediaSearchFallback(context: Context, cleaned: String): Boolean {
-        val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-            putExtra(SearchManager.QUERY, cleaned)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return try {
-            context.startActivity(searchIntent)
-            true
-        } catch (_: Exception) {
-            try {
-                val fallbackUrl = "https://m.youtube.com/results?search_query=${Uri.encode(cleaned)}"
-                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(webIntent)
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
-    }
-
-    private fun launchOnMainThread(block: () -> Boolean): Boolean {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return block()
-        }
-        var result = false
-        val latch = java.util.concurrent.CountDownLatch(1)
-        Handler(Looper.getMainLooper()).post {
-            try {
-                result = block()
-            } finally {
-                latch.countDown()
-            }
-        }
-        try {
-            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-        } catch (_: Exception) {
-        }
-        return result
-    }
-
     fun dispatchMediaKey(context: Context, command: String): String {
         if (BackgroundMusicPlayer.isActive()) {
             return when (command) {
                 "stop" -> BackgroundMusicPlayer.stop()
-                "play_pause" -> BackgroundMusicPlayer.togglePlayPause()
                 else -> BackgroundMusicPlayer.togglePlayPause()
             }
         }

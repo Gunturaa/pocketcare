@@ -1,6 +1,7 @@
 package com.gunturaa.pocketcare
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
@@ -8,7 +9,13 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -34,12 +42,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,8 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.gunturaa.pocketcare.core.AppUpdater
+import com.gunturaa.pocketcare.core.BackgroundMusicPlayer
 import com.gunturaa.pocketcare.data.AppTab
 import java.io.File
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
@@ -161,6 +175,12 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
+                        // Hidden in-app YouTube audio player host so music plays out of phone speaker without opening YouTube app.
+                        HiddenYouTubeAudioHost(
+                            videoId = state.nowPlaying.videoId,
+                            playSeq = state.nowPlaying.playCommandSeq
+                        )
+
                         if (state.showMealScreen) {
                             MealScreen(
                                 state = state,
@@ -389,6 +409,109 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val EXTRA_REQUEST_MIC = "extra_request_mic"
     }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun HiddenYouTubeAudioHost(
+    videoId: String,
+    playSeq: Long
+) {
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    DisposableEffect(Unit) {
+        BackgroundMusicPlayer.onWebViewCommand = { cmd ->
+            mainHandler.post {
+                val wv = webViewRef ?: return@post
+                when (cmd) {
+                    "PAUSE" -> wv.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v)v.pause();})();",
+                        null
+                    )
+                    "PLAY" -> wv.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=1.0;v.play();}})();",
+                        null
+                    )
+                    "STOP" -> {
+                        wv.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
+                        wv.loadUrl("about:blank")
+                    }
+                }
+            }
+        }
+        onDispose {
+            BackgroundMusicPlayer.onWebViewCommand = null
+            webViewRef?.loadUrl("about:blank")
+            webViewRef?.destroy()
+            webViewRef = null
+        }
+    }
+
+    LaunchedEffect(videoId, playSeq) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (videoId.isBlank()) {
+            wv.loadUrl("about:blank")
+        } else {
+            wv.onResume()
+            wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
+        }
+    }
+
+    AndroidView(
+        modifier = Modifier
+            .size(2.dp)
+            .alpha(0.01f),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.userAgentString =
+                    "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val scheme = request?.url?.scheme?.lowercase() ?: return false
+                        // Block intent:// or vnd.youtube: so Android NEVER opens the external YouTube app.
+                        return scheme != "http" && scheme != "https"
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        if (url.isNullOrBlank() || url == "about:blank") return
+                        val autoPlayJs = """
+                            (function(){
+                              var tries = 0;
+                              var timer = setInterval(function(){
+                                tries++;
+                                var v = document.querySelector('video');
+                                if (v) {
+                                  v.muted = false;
+                                  v.volume = 1.0;
+                                  if (v.paused) {
+                                    var p = v.play();
+                                    if (p && p.catch) p.catch(function(){});
+                                  }
+                                }
+                                var unmute = document.querySelector('.ytp-unmute, button[aria-label*="Unmute"], button[aria-label*="suara"]');
+                                if (unmute) unmute.click();
+                                var playBtn = document.querySelector('button.ytp-large-play-button, button[aria-label="Play"], button[aria-label="Putar"]');
+                                if (playBtn && (!v || v.paused)) playBtn.click();
+                                if ((v && !v.paused && !v.muted) || tries > 20) clearInterval(timer);
+                              }, 400);
+                            })();
+                        """.trimIndent()
+                        view?.evaluateJavascript(autoPlayJs, null)
+                    }
+                }
+                webViewRef = this
+                if (videoId.isNotBlank()) {
+                    loadUrl("https://m.youtube.com/watch?v=$videoId")
+                }
+            }
+        }
+    )
 }
 
 @Composable
