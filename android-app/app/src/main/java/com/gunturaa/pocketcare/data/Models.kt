@@ -1,0 +1,127 @@
+package com.gunturaa.pocketcare.data
+
+enum class AppTab(val label: String) {
+    HOME("Ringkas"),
+    STORAGE("Memori"),
+    RAM("RAM"),
+    AUTO("Otomasi")
+}
+
+data class DeviceTelemetry(
+    val ramTotalBytes: Long,
+    val ramAvailBytes: Long,
+    val isLowMemory: Boolean,
+    val storageTotalBytes: Long,
+    val storageAvailBytes: Long,
+    val batteryPercent: Int,
+    val isWifiConnected: Boolean
+) {
+    val ramUsedBytes: Long get() = (ramTotalBytes - ramAvailBytes).coerceAtLeast(0L)
+    val storageUsedBytes: Long get() = (storageTotalBytes - storageAvailBytes).coerceAtLeast(0L)
+    val ramUsedFraction: Float
+        get() = if (ramTotalBytes > 0) ramUsedBytes.toFloat() / ramTotalBytes.toFloat() else 0f
+    val storageUsedFraction: Float
+        get() = if (storageTotalBytes > 0) storageUsedBytes.toFloat() / storageTotalBytes.toFloat() else 0f
+}
+
+enum class StorageCategory(val label: String, val folderSlug: String) {
+    LARGE("File Besar", "LargeFiles"),
+    APK("APK Bekas", "ApkArchive"),
+    SCREENSHOT("Screenshot Lama", "Screenshots"),
+    WHATSAPP("Media WhatsApp", "WhatsApp"),
+    DUPLICATE("Duplikat", "Duplicates")
+}
+
+data class ScannedFile(
+    val path: String,
+    val name: String,
+    val sizeBytes: Long,
+    val lastModifiedMs: Long,
+    val category: StorageCategory,
+    val mimeType: String
+)
+
+data class StorageScanResult(
+    val files: List<ScannedFile>,
+    val scannedCount: Int,
+    val durationMs: Long
+) {
+    val totalReclaimableBytes: Long get() = files.sumOf { it.sizeBytes }
+    fun byCategory(category: StorageCategory): List<ScannedFile> = files.filter { it.category == category }
+}
+
+data class BackgroundAppInfo(
+    val packageName: String,
+    val appName: String,
+    val lastUsedMs: Long,
+    val foregroundMinutes24h: Long
+)
+
+data class FinanceEntry(
+    val id: String,
+    val timestamp: String,
+    val direction: String, // "OUT" or "IN"
+    val amount: Long,
+    val merchant: String,
+    val sourceApp: String,
+    val category: String,
+    val rawNote: String,
+    val synced: Boolean
+)
+
+data class SecurityAlert(
+    val id: String,
+    val timestamp: String,
+    val severity: String,
+    val sourceApp: String,
+    val reason: String,
+    val snippet: String,
+    val synced: Boolean
+)
+
+data class ActivityLogEntry(
+    val id: Long,
+    val timestamp: String,
+    val module: String,
+    val title: String,
+    val detail: String
+)
+
+data class CloudConfig(
+    val gasUrl: String,
+    val apiToken: String,
+    val deviceName: String
+) {
+    val isConfigured: Boolean
+        get() = gasUrl.startsWith("https://script.google.com/") && apiToken.isNotBlank()
+}
+
+data class AutomationSettings(
+    val financeListenerEnabled: Boolean,
+    val phishingGuardEnabled: Boolean,
+    val lowRamAlertEnabled: Boolean,
+    val lowRamThresholdMb: Int,
+    val wifiOnlySync: Boolean,
+    val dailyCleanupReminder: Boolean
+)
+
+data class PermissionStatus(
+    val storageAccess: Boolean,
+    val usageStatsAccess: Boolean,
+    val notificationListener: Boolean,
+    val accessibilityHibernate: Boolean,
+    val postNotifications: Boolean
+)
+
+data class OffloadResult(
+    val ok: Boolean,
+    val fileId: String = "",
+    val fileUrl: String = "",
+    val error: String = ""
+)
+
+data class GasResponse(
+    val ok: Boolean,
+    val message: String,
+    val rawJson: String = ""
+)

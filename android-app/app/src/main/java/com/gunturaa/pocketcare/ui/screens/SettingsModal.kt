@@ -1,0 +1,180 @@
+package com.gunturaa.pocketcare.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.gunturaa.pocketcare.data.CloudConfig
+import com.gunturaa.pocketcare.ui.PocketUiState
+import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
+import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
+import com.gunturaa.pocketcare.ui.components.StatusTag
+import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
+
+@Composable
+fun SettingsModal(
+    state: PocketUiState,
+    onDismiss: () -> Unit,
+    onSaveConfig: (CloudConfig) -> Unit,
+    onTestConnection: (CloudConfig) -> Unit,
+    onOpenStoragePermission: () -> Unit,
+    onOpenUsageAccess: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onRequestPostNotification: () -> Unit
+) {
+    val colors = LocalPocketColors.current
+    var gasUrl by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.gasUrl) }
+    var apiToken by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.apiToken) }
+    var deviceName by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.deviceName) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = colors.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Pengaturan Cloud & Izin",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Tutup", color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Text(
+                    text = "Koneksi Google Apps Script",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.accent
+                )
+                OutlinedTextField(
+                    value = gasUrl,
+                    onValueChange = { gasUrl = it },
+                    label = { Text("Web App URL (script.google.com)") },
+                    placeholder = { Text("https://script.google.com/macros/s/.../exec") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiToken,
+                    onValueChange = { apiToken = it },
+                    label = { Text("API Token (dari setupProject)") },
+                    placeholder = { Text("Tempel token unik dari Execution Log") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = deviceName,
+                    onValueChange = { deviceName = it },
+                    label = { Text("Nama Perangkat") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (state.cloudTestMessage != null) {
+                    Text(
+                        text = state.cloudTestMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.cloudTestOk == true) colors.success else colors.danger
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SecondaryActionButton(
+                        text = if (state.isTestingCloud) "Menguji..." else "Tes Koneksi",
+                        onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
+                        enabled = !state.isTestingCloud,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PrimaryActionButton(
+                        text = "Simpan",
+                        onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(4.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(4.dp))
+
+                Text(
+                    text = "Checklist Izin Sistem Android",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.accent
+                )
+                PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
+                PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
+                PermissionRow("Akses Notifikasi (Finance & Anti-Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
+                PermissionRow("Aksesibilitas (Auto-Hibernate Opsional)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
+                PermissionRow("Tampilkan Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(label: String, granted: Boolean, onOpen: () -> Unit) {
+    val colors = LocalPocketColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+        }
+        Spacer(Modifier.width(8.dp))
+        if (granted) {
+            StatusTag(label = "Aktif", tone = colors.success)
+        } else {
+            TextButton(onClick = onOpen) {
+                Text("Aktifkan", color = colors.accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}

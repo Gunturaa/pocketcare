@@ -1,0 +1,455 @@
+/**
+ * PocketCare Cloud Backend (Google Apps Script)
+ * Serverless webhook for Android companion app:
+ * - Finance auto-capture logging (Google Sheets)
+ * - Cloud storage offload upload (Google Drive, organized by YYYY-MM)
+ * - Phishing & security alert logging + Telegram notification
+ * - Device telemetry & daily summary digest
+ */
+
+const SHEETS = {
+  FINANCE: 'Finance',
+  OFFLOAD: 'OffloadLog',
+  SECURITY: 'SecurityAlerts',
+  TELEMETRY: 'DeviceLogs'
+};
+
+const PROP_KEYS = {
+  API_TOKEN: 'POCKETCARE_API_TOKEN',
+  SPREADSHEET_ID: 'POCKETCARE_SPREADSHEET_ID',
+  DRIVE_ROOT_ID: 'POCKETCARE_DRIVE_ROOT_ID',
+  TELEGRAM_BOT_TOKEN: 'TELEGRAM_BOT_TOKEN',
+  TELEGRAM_CHAT_ID: 'TELEGRAM_CHAT_ID'
+};
+
+/**
+ * Run this function ONCE from the Apps Script editor.
+ * It initializes the Spreadsheet, Drive root folder, API token, and daily 21:00 trigger.
+ */
+function setupProject() {
+  const props = PropertiesService.getScriptProperties();
+
+  let token = props.getProperty(PROP_KEYS.API_TOKEN);
+  if (!token) {
+    token = Utilities.getUuid().replace(/-/g, '');
+    props.setProperty(PROP_KEYS.API_TOKEN, token);
+  }
+
+  const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
+  const rootFolder = getOrCreateRootFolder_();
+  ensureDailyTrigger_();
+
+  const summary = {
+    status: 'READY',
+    apiToken: token,
+    spreadsheetUrl: ss.getUrl(),
+    driveFolderUrl: rootFolder.getUrl(),
+    note: 'Optional: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Project Settings > Script Properties.'
+  };
+  Logger.log(JSON.stringify(summary, null, 2));
+  return summary;
+}
+
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  const action = params.action || 'health';
+
+  if (action === 'health') {
+    return jsonResponse_({ ok: true, service: 'PocketCare Cloud', version: '1.0.0' });
+  }
+
+  if (!isAuthorized_(params.token)) {
+    return jsonResponse_({ ok: false, error: 'Unauthorized: invalid API token' });
+  }
+
+  if (action === 'ping') {
+    const ss = getOrCreateSpreadsheet_();
+    return jsonResponse_({
+      ok: true,
+      message: 'Connected to PocketCare Cloud',
+      spreadsheetName: ss.getName(),
+      serverTime: formatIsoNow_()
+    });
+  }
+
+  if (action === 'summary') {
+    return jsonResponse_({
+      ok: true,
+      data: computeDailySummaryData_(new Date())
+    });
+  }
+
+  return jsonResponse_({ ok: false, error: 'Unknown GET action: ' + action });
+}
+
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonResponse_({ ok: false, error: 'Empty request body' });
+    }
+
+    const payload = JSON.parse(e.postData.contents);
+    const token = payload.token || (e.parameter && e.parameter.token) || '';
+
+    if (!isAuthorized_(token)) {
+      return jsonResponse_({ ok: false, error: 'Unauthorized: invalid API token' });
+    }
+
+    const action = payload.action;
+    switch (action) {
+      case 'ping':
+        return jsonResponse_({ ok: true, message: 'Connected', serverTime: formatIsoNow_() });
+      case 'finance':
+        return handleFinance_(payload);
+      case 'finance_batch':
+        return handleFinanceBatch_(payload);
+      case 'offload_file':
+        return handleOffloadFile_(payload);
+      case 'security_alert':
+        return handleSecurityAlert_(payload);
+      case 'telemetry':
+        return handleTelemetry_(payload);
+      default:
+        return jsonResponse_({ ok: false, error: 'Unsupported action: ' + action });
+    }
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+function handleFinance_(payload) {
+  const ss = getOrCreateSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEETS.FINANCE);
+  const entry = payload.entry || payload;
+
+  const rowId = entry.id || Utilities.getUuid();
+  const timestamp = entry.timestamp || formatIsoNow_();
+  const direction = entry.direction || 'OUT';
+  const amount = Number(entry.amount || 0);
+  const merchant = String(entry.merchant || 'Tanpa keterangan').slice(0, 120);
+  const sourceApp = String(entry.sourceApp || 'Manual').slice(0, 60);
+  const category = String(entry.category || 'Umum').slice(0, 40);
+  const rawNote = String(entry.rawNote || '').slice(0, 240);
+
+  sheet.appendRow([rowId, timestamp, direction, amount, merchant, sourceApp, category, rawNote]);
+
+  return jsonResponse_({
+    ok: true,
+    id: rowId,
+    recordedAt: timestamp
+  });
+}
+
+function handleFinanceBatch_(payload) {
+  const items = Array.isArray(payload.entries) ? payload.entries : [];
+  if (items.length === 0) {
+    return jsonResponse_({ ok: true, syncedCount: 0, syncedIds: [] });
+  }
+
+  const ss = getOrCreateSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEETS.FINANCE);
+  const rows = [];
+  const syncedIds = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const entry = items[i];
+    const rowId = entry.id || Utilities.getUuid();
+    syncedIds.push(rowId);
+    rows.push([
+      rowId,
+      entry.timestamp || formatIsoNow_(),
+      entry.direction || 'OUT',
+      Number(entry.amount || 0),
+      String(entry.merchant || 'Tanpa keterangan').slice(0, 120),
+      String(entry.sourceApp || 'Manual').slice(0, 60),
+      String(entry.category || 'Umum').slice(0, 40),
+      String(entry.rawNote || '').slice(0, 240)
+    ]);
+  }
+
+  // Batch write avoids Apps Script rate limits on large offline queues.
+  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+
+  return jsonResponse_({
+    ok: true,
+    syncedCount: rows.length,
+    syncedIds: syncedIds
+  });
+}
+
+function handleOffloadFile_(payload) {
+  const fileName = sanitizeFileName_(payload.fileName || ('file_' + Date.now()));
+  const mimeType = payload.mimeType || 'application/octet-stream';
+  const base64Data = payload.base64Data || '';
+  const originalPath = String(payload.originalPath || '');
+  const category = sanitizeFileName_(payload.category || 'General');
+
+  if (!base64Data) {
+    return jsonResponse_({ ok: false, error: 'Missing base64Data' });
+  }
+
+  // Apps Script POST payloads are capped around 50MB; reject oversized blobs early.
+  if (base64Data.length > 20 * 1024 * 1024) {
+    return jsonResponse_({ ok: false, error: 'File exceeds 15MB single-request offload limit' });
+  }
+
+  const bytes = Utilities.base64Decode(base64Data);
+  const blob = Utilities.newBlob(bytes, mimeType, fileName);
+
+  const monthFolder = getOrCreateMonthlyFolder_(category);
+  const file = monthFolder.createFile(blob);
+
+  const ss = getOrCreateSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEETS.OFFLOAD);
+  sheet.appendRow([
+    formatIsoNow_(),
+    fileName,
+    category,
+    bytes.length,
+    file.getId(),
+    file.getUrl(),
+    originalPath
+  ]);
+
+  return jsonResponse_({
+    ok: true,
+    fileId: file.getId(),
+    fileUrl: file.getUrl(),
+    sizeBytes: bytes.length,
+    folderName: monthFolder.getName()
+  });
+}
+
+function handleSecurityAlert_(payload) {
+  const ss = getOrCreateSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEETS.SECURITY);
+
+  const timestamp = payload.timestamp || formatIsoNow_();
+  const severity = String(payload.severity || 'HIGH');
+  const sourceApp = String(payload.sourceApp || 'Unknown');
+  const reason = String(payload.reason || 'Suspicious content detected');
+  const snippet = String(payload.snippet || '').slice(0, 240);
+
+  sheet.appendRow([timestamp, severity, sourceApp, reason, snippet]);
+
+  const msg = [
+    '[PocketCare Security Alert]',
+    'Level: ' + severity,
+    'Sumber: ' + sourceApp,
+    'Alasan: ' + reason,
+    'Cuplikan: ' + snippet
+  ].join('\n');
+  sendTelegramIfConfigured_(msg);
+
+  return jsonResponse_({ ok: true, loggedAt: timestamp });
+}
+
+function handleTelemetry_(payload) {
+  const ss = getOrCreateSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEETS.TELEMETRY);
+
+  sheet.appendRow([
+    payload.timestamp || formatIsoNow_(),
+    String(payload.deviceName || 'Android'),
+    Number(payload.ramFreeMb || 0),
+    Number(payload.ramTotalMb || 0),
+    Number(payload.storageFreeMb || 0),
+    Number(payload.storageTotalMb || 0),
+    Number(payload.freedMbToday || 0)
+  ]);
+
+  return jsonResponse_({ ok: true });
+}
+
+/**
+ * Triggered daily at 21:00 WIB to push a compact digest to Telegram (if configured).
+ */
+function runDailySummary() {
+  const summary = computeDailySummaryData_(new Date());
+  const text = [
+    'PocketCare Ringkasan Harian (' + summary.date + ')',
+    'Pengeluaran: Rp ' + formatRupiah_(summary.totalOut),
+    'Pemasukan: Rp ' + formatRupiah_(summary.totalIn),
+    'Jumlah transaksi: ' + summary.txCount,
+    'File di-offload ke Drive: ' + summary.offloadCount + ' (' + summary.offloadMb + ' MB)',
+    'Peringatan keamanan: ' + summary.securityCount
+  ].join('\n');
+
+  sendTelegramIfConfigured_(text);
+  Logger.log(text);
+}
+
+function computeDailySummaryData_(dateObj) {
+  const ss = getOrCreateSpreadsheet_();
+  const targetDate = Utilities.formatDate(dateObj, 'Asia/Jakarta', 'yyyy-MM-dd');
+
+  let totalOut = 0;
+  let totalIn = 0;
+  let txCount = 0;
+
+  const financeSheet = ss.getSheetByName(SHEETS.FINANCE);
+  const fValues = financeSheet.getDataRange().getValues();
+  for (let i = 1; i < fValues.length; i++) {
+    const ts = String(fValues[i][1] || '');
+    if (ts.indexOf(targetDate) === 0) {
+      txCount++;
+      const dir = String(fValues[i][2] || 'OUT');
+      const amt = Number(fValues[i][3] || 0);
+      if (dir === 'IN') totalIn += amt;
+      else totalOut += amt;
+    }
+  }
+
+  let offloadCount = 0;
+  let offloadBytes = 0;
+  const offloadSheet = ss.getSheetByName(SHEETS.OFFLOAD);
+  const oValues = offloadSheet.getDataRange().getValues();
+  for (let i = 1; i < oValues.length; i++) {
+    if (String(oValues[i][0] || '').indexOf(targetDate) === 0) {
+      offloadCount++;
+      offloadBytes += Number(oValues[i][3] || 0);
+    }
+  }
+
+  let securityCount = 0;
+  const secSheet = ss.getSheetByName(SHEETS.SECURITY);
+  const sValues = secSheet.getDataRange().getValues();
+  for (let i = 1; i < sValues.length; i++) {
+    if (String(sValues[i][0] || '').indexOf(targetDate) === 0) {
+      securityCount++;
+    }
+  }
+
+  return {
+    date: targetDate,
+    totalOut: totalOut,
+    totalIn: totalIn,
+    txCount: txCount,
+    offloadCount: offloadCount,
+    offloadMb: Math.round((offloadBytes / (1024 * 1024)) * 10) / 10,
+    securityCount: securityCount
+  };
+}
+
+function isAuthorized_(incomingToken) {
+  const expected = PropertiesService.getScriptProperties().getProperty(PROP_KEYS.API_TOKEN);
+  if (!expected || !incomingToken) return false;
+  return String(incomingToken).trim() === String(expected).trim();
+}
+
+function getOrCreateSpreadsheet_() {
+  const props = PropertiesService.getScriptProperties();
+  const existingId = props.getProperty(PROP_KEYS.SPREADSHEET_ID);
+  if (existingId) {
+    try {
+      return SpreadsheetApp.openById(existingId);
+    } catch (e) {
+      // Recreate below if the original file was deleted from Drive.
+    }
+  }
+  const ss = SpreadsheetApp.create('PocketCare Cloud Database');
+  props.setProperty(PROP_KEYS.SPREADSHEET_ID, ss.getId());
+  ensureSheetHeaders_(ss);
+  return ss;
+}
+
+function ensureSheetHeaders_(ss) {
+  const schema = {};
+  schema[SHEETS.FINANCE] = ['ID', 'Timestamp', 'Direction', 'Amount', 'Merchant', 'SourceApp', 'Category', 'RawNote'];
+  schema[SHEETS.OFFLOAD] = ['Timestamp', 'FileName', 'Category', 'SizeBytes', 'DriveFileId', 'DriveUrl', 'OriginalPath'];
+  schema[SHEETS.SECURITY] = ['Timestamp', 'Severity', 'SourceApp', 'Reason', 'Snippet'];
+  schema[SHEETS.TELEMETRY] = ['Timestamp', 'DeviceName', 'RamFreeMB', 'RamTotalMB', 'StorageFreeMB', 'StorageTotalMB', 'FreedMBToday'];
+
+  Object.keys(schema).forEach(function (name) {
+    let sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+    }
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(schema[name]);
+      sheet.setFrozenRows(1);
+    }
+  });
+
+  const defaultSheet = ss.getSheetByName('Sheet1');
+  if (defaultSheet && ss.getSheets().length > 1) {
+    ss.deleteSheet(defaultSheet);
+  }
+}
+
+function getOrCreateRootFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const folderId = props.getProperty(PROP_KEYS.DRIVE_ROOT_ID);
+  if (folderId) {
+    try {
+      return DriveApp.getFolderById(folderId);
+    } catch (e) {
+      // Recreate below if removed.
+    }
+  }
+  const folder = DriveApp.createFolder('PocketCare_Cloud_Offload');
+  props.setProperty(PROP_KEYS.DRIVE_ROOT_ID, folder.getId());
+  return folder;
+}
+
+function getOrCreateMonthlyFolder_(category) {
+  const root = getOrCreateRootFolder_();
+  const ym = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM');
+  const folderName = ym + '_' + category;
+  const existing = root.getFoldersByName(folderName);
+  if (existing.hasNext()) {
+    return existing.next();
+  }
+  return root.createFolder(folderName);
+}
+
+function ensureDailyTrigger_() {
+  const triggers = ScriptApp.getProjectTriggers();
+  const exists = triggers.some(function (t) {
+    return t.getHandlerFunction() === 'runDailySummary';
+  });
+  if (!exists) {
+    ScriptApp.newTrigger('runDailySummary')
+      .timeBased()
+      .atHour(21)
+      .everyDays(1)
+      .create();
+  }
+}
+
+function sendTelegramIfConfigured_(text) {
+  const props = PropertiesService.getScriptProperties();
+  const botToken = props.getProperty(PROP_KEYS.TELEGRAM_BOT_TOKEN);
+  const chatId = props.getProperty(PROP_KEYS.TELEGRAM_CHAT_ID);
+  if (!botToken || !chatId) return;
+
+  try {
+    UrlFetchApp.fetch('https://api.telegram.org/bot' + botToken + '/sendMessage', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ chat_id: chatId, text: text }),
+      muteHttpExceptions: true
+    });
+  } catch (e) {
+    Logger.log('Telegram send failed: ' + e);
+  }
+}
+
+function sanitizeFileName_(name) {
+  return String(name).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
+}
+
+function formatIsoNow_() {
+  return Utilities.formatDate(new Date(), 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ssXXX");
+}
+
+function formatRupiah_(num) {
+  return Math.round(Number(num || 0)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
