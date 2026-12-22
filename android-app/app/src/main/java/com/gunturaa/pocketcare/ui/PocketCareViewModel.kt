@@ -6,23 +6,31 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.gunturaa.pocketcare.core.AiChatClient
+import com.gunturaa.pocketcare.core.AndroidMediaController
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.core.DeviceMonitor
 import com.gunturaa.pocketcare.core.GasClient
+import com.gunturaa.pocketcare.core.LinuxAgentClient
 import com.gunturaa.pocketcare.core.StorageScanner
+import com.gunturaa.pocketcare.core.VoiceCommandRouter
+import com.gunturaa.pocketcare.core.VoiceIntent
 import com.gunturaa.pocketcare.data.ActivityLogEntry
+import com.gunturaa.pocketcare.data.AiAssistantConfig
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.BackgroundAppInfo
 import com.gunturaa.pocketcare.data.CloudConfig
 import com.gunturaa.pocketcare.data.DeviceTelemetry
 import com.gunturaa.pocketcare.data.FinanceEntry
+import com.gunturaa.pocketcare.data.LinuxAgentConfig
 import com.gunturaa.pocketcare.data.PermissionStatus
 import com.gunturaa.pocketcare.data.PocketCareDb
 import com.gunturaa.pocketcare.data.PocketCarePrefs
 import com.gunturaa.pocketcare.data.SecurityAlert
 import com.gunturaa.pocketcare.data.StorageCategory
 import com.gunturaa.pocketcare.data.StorageScanResult
+import com.gunturaa.pocketcare.data.VoiceMessage
 import com.gunturaa.pocketcare.service.HibernateSession
 import com.gunturaa.pocketcare.worker.CloudSyncWorker
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +67,15 @@ data class PocketUiState(
     val isTestingCloud: Boolean = false,
     val cloudTestMessage: String? = null,
     val cloudTestOk: Boolean? = null,
+    val linuxConfig: LinuxAgentConfig = LinuxAgentConfig("", ""),
+    val aiConfig: AiAssistantConfig = AiAssistantConfig("", true),
+    val isTestingLinux: Boolean = false,
+    val linuxTestMessage: String? = null,
+    val linuxTestOk: Boolean? = null,
+    val voiceMessages: List<VoiceMessage> = emptyList(),
+    val isVoiceListening: Boolean = false,
+    val isVoiceProcessing: Boolean = false,
+    val pendingSpeechText: String? = null,
     val showSettingsModal: Boolean = false,
     val showAddFinanceModal: Boolean = false,
     val snackbarMessage: String? = null
@@ -71,11 +88,15 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     private val monitor = DeviceMonitor(application)
     private val scanner = StorageScanner()
     private val gasClient = GasClient()
+    private val linuxClient = LinuxAgentClient()
+    private val aiClient = AiChatClient()
 
     private val _uiState = MutableStateFlow(
         PocketUiState(
             isDarkTheme = prefs.isDarkTheme,
             cloudConfig = prefs.getCloudConfig(),
+            linuxConfig = prefs.getLinuxAgentConfig(),
+            aiConfig = prefs.getAiConfig(),
             automation = prefs.getAutomationSettings(),
             freedBytesTotal = prefs.getFreedBytesTotal()
         )
@@ -126,7 +147,15 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun openSettings(show: Boolean) {
-        _uiState.update { it.copy(showSettingsModal = show, cloudTestMessage = null, cloudTestOk = null) }
+        _uiState.update {
+            it.copy(
+                showSettingsModal = show,
+                cloudTestMessage = null,
+                cloudTestOk = null,
+                linuxTestMessage = null,
+                linuxTestOk = null
+            )
+        }
     }
 
     fun openAddFinance(show: Boolean) {
@@ -459,6 +488,183 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             _uiState.update { it.copy(isSyncingCloud = false, snackbarMessage = summary) }
+            refreshAll()
+        }
+    }
+
+    fun saveLinuxConfig(config: LinuxAgentConfig) {
+        prefs.saveLinuxAgentConfig(config)
+        _uiState.update {
+            it.copy(
+                linuxConfig = prefs.getLinuxAgentConfig(),
+                snackbarMessage = "Pengaturan Laptop Linux tersimpan."
+            )
+        }
+    }
+
+    fun testLinuxConnection(draftConfig: LinuxAgentConfig) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTestingLinux = true, linuxTestMessage = null, linuxTestOk = null) }
+            val res = withContext(Dispatchers.IO) { linuxClient.ping(draftConfig) }
+            _uiState.update {
+                it.copy(
+                    isTestingLinux = false,
+                    linuxTestOk = res.ok,
+                    linuxTestMessage = res.message
+                )
+            }
+        }
+    }
+
+    fun saveAiConfig(config: AiAssistantConfig) {
+        prefs.saveAiConfig(config)
+        _uiState.update {
+            it.copy(
+                aiConfig = prefs.getAiConfig(),
+                snackbarMessage = "Pengaturan Xiaozhi AI tersimpan."
+            )
+        }
+    }
+
+    fun toggleAutoSpeak() {
+        val current = _uiState.value.aiConfig
+        val updated = current.copy(autoSpeakReplies = !current.autoSpeakReplies)
+        prefs.saveAiConfig(updated)
+        _uiState.update { it.copy(aiConfig = updated) }
+    }
+
+    fun setVoiceListening(active: Boolean) {
+        _uiState.update { it.copy(isVoiceListening = active) }
+    }
+
+    fun consumePendingSpeech() {
+        _uiState.update { it.copy(pendingSpeechText = null) }
+    }
+
+    fun clearVoiceHistory() {
+        _uiState.update { it.copy(voiceMessages = emptyList()) }
+    }
+
+    fun submitVoicePrompt(rawText: String) {
+        val prompt = rawText.trim()
+        if (prompt.isBlank()) return
+
+        val nowIso = ByteFormatter.formatIsoNow()
+        val userMsg = VoiceMessage(
+            id = UUID.randomUUID().toString(),
+            isUser = true,
+            text = prompt,
+            timestamp = nowIso
+        )
+        _uiState.update {
+            it.copy(
+                voiceMessages = (it.voiceMessages + userMsg).takeLast(40),
+                isVoiceProcessing = true,
+                isVoiceListening = false
+            )
+        }
+
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val intent = VoiceCommandRouter.route(prompt)
+            val (tag, reply) = withContext(Dispatchers.IO) {
+                when (intent) {
+                    is VoiceIntent.PlayMusic -> {
+                        if (intent.targetLaptop) {
+                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "play_music", mapOf("query" to intent.query))
+                            "LINUX MUSIK" to res.message
+                        } else {
+                            val msg = withContext(Dispatchers.Main) {
+                                AndroidMediaController.playMusicOnPhone(ctx, intent.query)
+                            }
+                            "MUSIK HP" to msg
+                        }
+                    }
+                    is VoiceIntent.MediaControl -> {
+                        if (intent.targetLaptop) {
+                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "media_${intent.command}")
+                            "LINUX MUSIK" to res.message
+                        } else {
+                            val msg = withContext(Dispatchers.Main) {
+                                AndroidMediaController.dispatchMediaKey(ctx, intent.command)
+                            }
+                            "MUSIK HP" to msg
+                        }
+                    }
+                    is VoiceIntent.SetVolume -> {
+                        if (intent.targetLaptop) {
+                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "set_volume", mapOf("value" to intent.percent))
+                            "LINUX VOL" to res.message
+                        } else {
+                            val msg = withContext(Dispatchers.Main) {
+                                AndroidMediaController.setPhoneVolume(ctx, intent.percent)
+                            }
+                            "VOLUME HP" to msg
+                        }
+                    }
+                    is VoiceIntent.CheckStatus -> {
+                        if (intent.targetLaptop) {
+                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "system_status")
+                            "LINUX STATUS" to res.message
+                        } else {
+                            val tel = monitor.readTelemetry()
+                            val msg = "RAM bebas HP kamu ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}. " +
+                                "Penyimpanan internal tersisa ${ByteFormatter.formatBytes(tel.storageAvailBytes)} bebas, baterai ${tel.batteryPercent}%."
+                            "STATUS HP" to msg
+                        }
+                    }
+                    is VoiceIntent.RecordFinance -> {
+                        val iso = ByteFormatter.formatIsoNow()
+                        val entry = FinanceEntry(
+                            id = UUID.randomUUID().toString(),
+                            timestamp = iso,
+                            direction = intent.direction,
+                            amount = intent.amount,
+                            merchant = intent.merchant,
+                            sourceApp = "Xiaozhi Suara",
+                            category = intent.category,
+                            rawNote = prompt.take(200),
+                            synced = false
+                        )
+                        db.insertFinance(entry)
+                        val label = if (intent.direction == "IN") "pemasukan" else "pengeluaran"
+                        db.logActivity(
+                            iso,
+                            "Xiaozhi",
+                            "Catat $label ${ByteFormatter.formatRupiah(intent.amount)}",
+                            intent.merchant
+                        )
+                        CloudSyncWorker.enqueueImmediate(ctx, _uiState.value.automation.wifiOnlySync)
+                        "SHEETS" to "Siap, $label ${ByteFormatter.formatRupiah(intent.amount)} untuk ${intent.merchant} sudah dicatat dan masuk antrean Google Sheets."
+                    }
+                    is VoiceIntent.LinuxAction -> {
+                        val extras = if (intent.appName.isNotBlank()) mapOf("app" to intent.appName) else emptyMap()
+                        val res = linuxClient.sendAction(_uiState.value.linuxConfig, intent.action, extras)
+                        "LINUX" to res.message
+                    }
+                    is VoiceIntent.FreeChat -> {
+                        val tel = monitor.readTelemetry()
+                        val summary = "RAM bebas ${ByteFormatter.formatBytes(tel.ramAvailBytes)}, storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%."
+                        val (ok, ans) = aiClient.ask(_uiState.value.aiConfig, intent.prompt, summary)
+                        (if (ok) "XIAOZHI AI" else "INFO") to ans
+                    }
+                }
+            }
+
+            val botMsg = VoiceMessage(
+                id = UUID.randomUUID().toString(),
+                isUser = false,
+                text = reply,
+                actionTag = tag,
+                timestamp = ByteFormatter.formatIsoNow()
+            )
+            _uiState.update {
+                it.copy(
+                    voiceMessages = (it.voiceMessages + botMsg).takeLast(40),
+                    isVoiceProcessing = false,
+                    pendingSpeechText = if (it.aiConfig.autoSpeakReplies) reply else null
+                )
+            }
             refreshAll()
         }
     }

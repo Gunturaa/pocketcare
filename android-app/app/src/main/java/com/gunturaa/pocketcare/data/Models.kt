@@ -4,7 +4,8 @@ enum class AppTab(val label: String) {
     HOME("Ringkas"),
     STORAGE("Memori"),
     RAM("RAM"),
-    AUTO("Otomasi")
+    AUTO("Otomasi"),
+    VOICE("Suara")
 }
 
 data class DeviceTelemetry(
@@ -110,7 +111,29 @@ data class PermissionStatus(
     val usageStatsAccess: Boolean,
     val notificationListener: Boolean,
     val accessibilityHibernate: Boolean,
-    val postNotifications: Boolean
+    val postNotifications: Boolean,
+    val recordAudio: Boolean = false
+)
+
+data class LinuxAgentConfig(
+    val agentUrl: String,
+    val token: String
+) {
+    val isConfigured: Boolean
+        get() = (agentUrl.startsWith("http://") || agentUrl.startsWith("https://")) && token.isNotBlank()
+}
+
+data class AiAssistantConfig(
+    val geminiApiKey: String,
+    val autoSpeakReplies: Boolean
+)
+
+data class VoiceMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val actionTag: String? = null,
+    val timestamp: String
 )
 
 data class OffloadResult(

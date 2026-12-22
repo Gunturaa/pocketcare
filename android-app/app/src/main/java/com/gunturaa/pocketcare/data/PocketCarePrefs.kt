@@ -51,6 +51,30 @@ class PocketCarePrefs(context: Context) {
 
     fun getFreedBytesTotal(): Long = prefs.getLong(KEY_FREED_BYTES_TOTAL, 0L)
 
+    fun getLinuxAgentConfig(): LinuxAgentConfig = LinuxAgentConfig(
+        agentUrl = prefs.getString(KEY_LINUX_URL, "") ?: "",
+        token = prefs.getString(KEY_LINUX_TOKEN, "") ?: ""
+    )
+
+    fun saveLinuxAgentConfig(config: LinuxAgentConfig) {
+        prefs.edit()
+            .putString(KEY_LINUX_URL, config.agentUrl.trim().trimEnd('/'))
+            .putString(KEY_LINUX_TOKEN, config.token.trim())
+            .apply()
+    }
+
+    fun getAiConfig(): AiAssistantConfig = AiAssistantConfig(
+        geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, "") ?: "",
+        autoSpeakReplies = prefs.getBoolean(KEY_AUTO_SPEAK, true)
+    )
+
+    fun saveAiConfig(config: AiAssistantConfig) {
+        prefs.edit()
+            .putString(KEY_GEMINI_API_KEY, config.geminiApiKey.trim())
+            .putBoolean(KEY_AUTO_SPEAK, config.autoSpeakReplies)
+            .apply()
+    }
+
     companion object {
         private const val KEY_DARK_THEME = "dark_theme"
         private const val KEY_GAS_URL = "gas_url"
@@ -63,5 +87,9 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_WIFI_ONLY_SYNC = "wifi_only_sync"
         private const val KEY_DAILY_REMINDER = "daily_reminder"
         private const val KEY_FREED_BYTES_TOTAL = "freed_bytes_total"
+        private const val KEY_LINUX_URL = "linux_agent_url"
+        private const val KEY_LINUX_TOKEN = "linux_agent_token"
+        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_AUTO_SPEAK = "auto_speak_replies"
     }
 }

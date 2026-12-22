@@ -75,12 +75,18 @@ class DeviceMonitor(private val context: Context) {
             true
         }
 
+        val recordAudioGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
         return PermissionStatus(
             storageAccess = storageGranted,
             usageStatsAccess = hasUsageStatsPermission(),
             notificationListener = isNotificationListenerEnabled(),
             accessibilityHibernate = isAccessibilityServiceEnabled(),
-            postNotifications = postNotifGranted
+            postNotifications = postNotifGranted,
+            recordAudio = recordAudioGranted
         )
     }
 

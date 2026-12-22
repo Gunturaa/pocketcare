@@ -30,7 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.gunturaa.pocketcare.data.AiAssistantConfig
 import com.gunturaa.pocketcare.data.CloudConfig
+import com.gunturaa.pocketcare.data.LinuxAgentConfig
 import com.gunturaa.pocketcare.ui.PocketUiState
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
@@ -45,16 +47,25 @@ fun SettingsModal(
     onDismiss: () -> Unit,
     onSaveConfig: (CloudConfig) -> Unit,
     onTestConnection: (CloudConfig) -> Unit,
+    onSaveLinuxConfig: (LinuxAgentConfig) -> Unit,
+    onTestLinuxConnection: (LinuxAgentConfig) -> Unit,
+    onSaveAiConfig: (AiAssistantConfig) -> Unit,
     onOpenStoragePermission: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
-    onRequestPostNotification: () -> Unit
+    onRequestPostNotification: () -> Unit,
+    onRequestRecordAudio: () -> Unit
 ) {
     val colors = LocalPocketColors.current
     var gasUrl by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.gasUrl) }
     var apiToken by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.apiToken) }
     var deviceName by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.deviceName) }
+
+    var linuxUrl by remember(state.linuxConfig) { mutableStateOf(state.linuxConfig.agentUrl) }
+    var linuxToken by remember(state.linuxConfig) { mutableStateOf(state.linuxConfig.token) }
+
+    var geminiKey by remember(state.aiConfig) { mutableStateOf(state.aiConfig.geminiApiKey) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -85,7 +96,7 @@ fun SettingsModal(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "CLOUD & IZIN SISTEM",
+                            text = "CLOUD, LINUX & IZIN",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
                             color = colors.textPrimary
@@ -98,7 +109,7 @@ fun SettingsModal(
                     HorizontalDivider(color = colors.border, thickness = 2.dp)
 
                     Text(
-                        text = "KONEKSI GOOGLE APPS SCRIPT",
+                        text = "1. GOOGLE APPS SCRIPT CLOUD",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Black,
                         color = colors.accentText
@@ -114,8 +125,8 @@ fun SettingsModal(
                     OutlinedTextField(
                         value = apiToken,
                         onValueChange = { apiToken = it },
-                        label = { Text("API Token (dari setupProject)") },
-                        placeholder = { Text("Tempel token unik dari Execution Log") },
+                        label = { Text("API Token") },
+                        placeholder = { Text("Tempel token dari Execution Log") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -126,7 +137,6 @@ fun SettingsModal(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-
                     if (state.cloudTestMessage != null) {
                         Text(
                             text = state.cloudTestMessage,
@@ -135,13 +145,12 @@ fun SettingsModal(
                             color = if (state.cloudTestOk == true) colors.success else colors.danger
                         )
                     }
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SecondaryActionButton(
-                            text = if (state.isTestingCloud) "MENGUJI..." else "TES KONEKSI",
+                            text = if (state.isTestingCloud) "MENGUJI..." else "TES CLOUD",
                             onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
                             enabled = !state.isTestingCloud,
                             modifier = Modifier.weight(1f)
@@ -153,16 +162,92 @@ fun SettingsModal(
                         )
                     }
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     HorizontalDivider(color = colors.border, thickness = 2.dp)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
 
                     Text(
-                        text = "CHECKLIST IZIN ANDROID",
+                        text = "2. KONTROL LAPTOP LINUX MINT",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Black,
                         color = colors.accentText
                     )
+                    OutlinedTextField(
+                        value = linuxUrl,
+                        onValueChange = { linuxUrl = it },
+                        label = { Text("Linux Agent URL") },
+                        placeholder = { Text("http://192.168.1.10:8787") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = linuxToken,
+                        onValueChange = { linuxToken = it },
+                        label = { Text("Linux Token (dari start-agent.sh)") },
+                        placeholder = { Text("Tempel token 32 karakter") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (state.linuxTestMessage != null) {
+                        Text(
+                            text = state.linuxTestMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (state.linuxTestOk == true) colors.success else colors.danger
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SecondaryActionButton(
+                            text = if (state.isTestingLinux) "MENGUJI..." else "TES LAPTOP",
+                            onClick = { onTestLinuxConnection(LinuxAgentConfig(linuxUrl, linuxToken)) },
+                            enabled = !state.isTestingLinux,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PrimaryActionButton(
+                            text = "SIMPAN",
+                            onClick = { onSaveLinuxConfig(LinuxAgentConfig(linuxUrl, linuxToken)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+                    HorizontalDivider(color = colors.border, thickness = 2.dp)
+                    Spacer(Modifier.height(2.dp))
+
+                    Text(
+                        text = "3. XIAOZHI AI CHAT (OPSIONAL)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = colors.accentText
+                    )
+                    OutlinedTextField(
+                        value = geminiKey,
+                        onValueChange = { geminiKey = it },
+                        label = { Text("Gemini API Key (untuk ngobrol bebas)") },
+                        placeholder = { Text("AIza... (kosongkan untuk mode perintah lokal)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    PrimaryActionButton(
+                        text = "SIMPAN AI KEY",
+                        onClick = { onSaveAiConfig(state.aiConfig.copy(geminiApiKey = geminiKey)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(Modifier.height(2.dp))
+                    HorizontalDivider(color = colors.border, thickness = 2.dp)
+                    Spacer(Modifier.height(2.dp))
+
+                    Text(
+                        text = "4. CHECKLIST IZIN ANDROID",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = colors.accentText
+                    )
+                    PermissionRow("Mikrofon (Asisten Suara Xiaozhi)", state.permissions.recordAudio, onRequestRecordAudio)
                     PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
                     PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
                     PermissionRow("Akses Notifikasi (Finance & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)

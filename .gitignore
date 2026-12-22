@@ -8,3 +8,5 @@ android-app/local.properties
 *.keystore
 *.jks
 releases/
+__pycache__/
+*.pyc

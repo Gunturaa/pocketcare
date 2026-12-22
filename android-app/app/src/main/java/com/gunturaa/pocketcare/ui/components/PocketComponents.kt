@@ -412,6 +412,19 @@ fun TabGlyph(
                 drawLine(color, Offset(w * 0.5f, h * 0.30f), Offset(w * 0.5f, h * 0.54f), strokeWidth = w * 0.12f)
                 drawLine(color, Offset(w * 0.5f, h * 0.54f), Offset(w * 0.68f, h * 0.64f), strokeWidth = w * 0.12f)
             }
+            AppTab.VOICE -> {
+                drawRect(
+                    color = color,
+                    topLeft = Offset(w * 0.34f, h * 0.12f),
+                    size = Size(w * 0.32f, h * 0.44f),
+                    style = stroke
+                )
+                drawLine(color, Offset(w * 0.22f, h * 0.44f), Offset(w * 0.22f, h * 0.64f), strokeWidth = w * 0.11f)
+                drawLine(color, Offset(w * 0.78f, h * 0.44f), Offset(w * 0.78f, h * 0.64f), strokeWidth = w * 0.11f)
+                drawLine(color, Offset(w * 0.22f, h * 0.64f), Offset(w * 0.78f, h * 0.64f), strokeWidth = w * 0.11f)
+                drawLine(color, Offset(w * 0.5f, h * 0.64f), Offset(w * 0.5f, h * 0.88f), strokeWidth = w * 0.11f)
+                drawLine(color, Offset(w * 0.32f, h * 0.88f), Offset(w * 0.68f, h * 0.88f), strokeWidth = w * 0.11f)
+            }
         }
     }
 }

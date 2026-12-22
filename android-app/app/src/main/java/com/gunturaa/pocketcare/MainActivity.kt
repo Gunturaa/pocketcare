@@ -1,11 +1,14 @@
 package com.gunturaa.pocketcare
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +46,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
 import com.gunturaa.pocketcare.ui.components.MonogramBadge
@@ -54,12 +59,16 @@ import com.gunturaa.pocketcare.ui.screens.HomeScreen
 import com.gunturaa.pocketcare.ui.screens.RamScreen
 import com.gunturaa.pocketcare.ui.screens.SettingsModal
 import com.gunturaa.pocketcare.ui.screens.StorageScreen
+import com.gunturaa.pocketcare.ui.screens.VoiceScreen
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.PocketCareTheme
+import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private val viewModel: PocketCareViewModel by viewModels()
+    private var tts: TextToSpeech? = null
+    private var ttsReady: Boolean = false
 
     private val legacyStoragePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -73,8 +82,30 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshAll()
     }
 
+    private val recordAudioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.refreshAll()
+        if (granted) launchSpeechRecognizer()
+    }
+
+    private val speechRecognizerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.setVoiceListening(false)
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull().orEmpty().trim()
+            if (spoken.isNotBlank()) {
+                viewModel.submitVoicePrompt(spoken)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tts = TextToSpeech(this, this)
+
         setContent {
             val state by viewModel.uiState.collectAsState()
             val snackbarHostState = remember { SnackbarHostState() }
@@ -84,6 +115,14 @@ class MainActivity : ComponentActivity() {
                 if (msg != null) {
                     snackbarHostState.showSnackbar(msg)
                     viewModel.clearSnackbar()
+                }
+            }
+
+            LaunchedEffect(state.pendingSpeechText) {
+                val speakText = state.pendingSpeechText
+                if (speakText != null) {
+                    speakOut(speakText)
+                    viewModel.consumePendingSpeech()
                 }
             }
 
@@ -152,6 +191,14 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSyncNow = { viewModel.syncCloudNow() }
                             )
+                            AppTab.VOICE -> VoiceScreen(
+                                state = state,
+                                onStartVoiceCapture = { startVoiceInputWithPermission() },
+                                onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
+                                onToggleAutoSpeak = { viewModel.toggleAutoSpeak() },
+                                onClearHistory = { viewModel.clearVoiceHistory() },
+                                onOpenSettings = { viewModel.openSettings(true) }
+                            )
                         }
                     }
 
@@ -161,11 +208,15 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { viewModel.openSettings(false) },
                             onSaveConfig = { viewModel.saveCloudConfig(it) },
                             onTestConnection = { viewModel.testCloudConnection(it) },
+                            onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
+                            onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
+                            onSaveAiConfig = { viewModel.saveAiConfig(it) },
                             onOpenStoragePermission = { requestStoragePermission() },
                             onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
                             onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
                             onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-                            onRequestPostNotification = { requestPostNotificationPermission() }
+                            onRequestPostNotification = { requestPostNotificationPermission() },
+                            onRequestRecordAudio = { recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                         )
                     }
                 }
@@ -173,9 +224,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val idLocale = Locale("id", "ID")
+            val res = tts?.setLanguage(idLocale)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(Locale.getDefault())
+            }
+            ttsReady = true
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshAll()
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    private fun speakOut(text: String) {
+        if (!ttsReady) return
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pocketcare_tts")
+    }
+
+    private fun startVoiceInputWithPermission() {
+        if (viewModel.uiState.value.permissions.recordAudio) {
+            launchSpeechRecognizer()
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun launchSpeechRecognizer() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Bicara ke Xiaozhi (contoh: Putar lagu Tulus / Cek RAM)")
+        }
+        try {
+            viewModel.setVoiceListening(true)
+            speechRecognizerLauncher.launch(intent)
+        } catch (_: Exception) {
+            viewModel.setVoiceListening(false)
+            viewModel.submitVoicePrompt("Bantuan perintah suara")
+        }
     }
 
     private fun requestStoragePermission() {
@@ -244,7 +340,7 @@ private fun PocketTopBar(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Otomasi & Perawatan 3/32",
+                        text = "Xiaozhi & Perawatan 3/32",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -259,7 +355,7 @@ private fun PocketTopBar(
                 )
                 HeaderBrutalAction(
                     label = "CLOUD",
-                    contentDesc = "Buka pengaturan cloud dan izin",
+                    contentDesc = "Buka pengaturan cloud, linux, dan izin",
                     highlight = true,
                     onClick = onOpenSettings
                 )
@@ -318,8 +414,8 @@ private fun PocketBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             for (tab in AppTab.entries) {
                 val active = tab == selected
@@ -341,16 +437,18 @@ private fun PocketBottomBar(
                         .background(bg)
                         .border(if (active) 2.dp else 1.dp, if (active) colors.border else colors.border.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
                         .clickable { onSelect(tab) }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 6.dp, horizontal = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         TabGlyph(tab = tab, color = fg)
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelMedium,
+                            fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Black else FontWeight.Bold,
-                            color = fg
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
