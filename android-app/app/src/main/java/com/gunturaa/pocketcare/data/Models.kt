@@ -123,10 +123,23 @@ data class LinuxAgentConfig(
         get() = (agentUrl.startsWith("http://") || agentUrl.startsWith("https://")) && token.isNotBlank()
 }
 
-data class AiAssistantConfig(
-    val geminiApiKey: String,
-    val autoSpeakReplies: Boolean
+data class XiaozhiConfig(
+    val otaUrl: String,
+    val deviceId: String,
+    val clientId: String,
+    val wsUrl: String,
+    val wsToken: String
 )
+
+enum class XiaozhiState(val label: String) {
+    DISCONNECTED("Terputus"),
+    CHECKING_OTA("Cek OTA"),
+    AWAITING_ACTIVATION("Aktivasi 6 Digit"),
+    CONNECTING("Menyambung"),
+    READY("Terhubung"),
+    LISTENING("Mendengarkan"),
+    SPEAKING("Xiaozhi Bicara")
+}
 
 data class VoiceMessage(
     val id: String,

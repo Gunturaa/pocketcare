@@ -3,10 +3,11 @@ package com.gunturaa.pocketcare.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.gunturaa.pocketcare.core.AiChatClient
 import com.gunturaa.pocketcare.core.AndroidMediaController
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.core.DeviceMonitor
@@ -15,8 +16,9 @@ import com.gunturaa.pocketcare.core.LinuxAgentClient
 import com.gunturaa.pocketcare.core.StorageScanner
 import com.gunturaa.pocketcare.core.VoiceCommandRouter
 import com.gunturaa.pocketcare.core.VoiceIntent
+import com.gunturaa.pocketcare.core.XiaozhiClient
+import com.gunturaa.pocketcare.core.XiaozhiOtaClient
 import com.gunturaa.pocketcare.data.ActivityLogEntry
-import com.gunturaa.pocketcare.data.AiAssistantConfig
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.BackgroundAppInfo
@@ -31,6 +33,8 @@ import com.gunturaa.pocketcare.data.SecurityAlert
 import com.gunturaa.pocketcare.data.StorageCategory
 import com.gunturaa.pocketcare.data.StorageScanResult
 import com.gunturaa.pocketcare.data.VoiceMessage
+import com.gunturaa.pocketcare.data.XiaozhiConfig
+import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.service.HibernateSession
 import com.gunturaa.pocketcare.worker.CloudSyncWorker
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
@@ -47,7 +52,7 @@ data class PocketUiState(
     val selectedTab: AppTab = AppTab.HOME,
     val isDarkTheme: Boolean = false,
     val telemetry: DeviceTelemetry? = null,
-    val permissions: PermissionStatus = PermissionStatus(false, false, false, false, false),
+    val permissions: PermissionStatus = PermissionStatus(false, false, false, false, false, false),
     val cloudConfig: CloudConfig = CloudConfig("", "", "Android"),
     val automation: AutomationSettings = AutomationSettings(true, true, true, 450, false, true),
     val freedBytesTotal: Long = 0L,
@@ -68,14 +73,17 @@ data class PocketUiState(
     val cloudTestMessage: String? = null,
     val cloudTestOk: Boolean? = null,
     val linuxConfig: LinuxAgentConfig = LinuxAgentConfig("", ""),
-    val aiConfig: AiAssistantConfig = AiAssistantConfig("", true),
     val isTestingLinux: Boolean = false,
     val linuxTestMessage: String? = null,
     val linuxTestOk: Boolean? = null,
+    val xiaozhiConfig: XiaozhiConfig = XiaozhiConfig(PocketCarePrefs.DEFAULT_XIAOZHI_OTA, "", "", "", ""),
+    val xiaozhiState: XiaozhiState = XiaozhiState.DISCONNECTED,
+    val xiaozhiEmotion: String = "",
+    val xiaozhiActivationCode: String? = null,
+    val xiaozhiActivationMessage: String? = null,
+    val xiaozhiError: String? = null,
     val voiceMessages: List<VoiceMessage> = emptyList(),
-    val isVoiceListening: Boolean = false,
     val isVoiceProcessing: Boolean = false,
-    val pendingSpeechText: String? = null,
     val showSettingsModal: Boolean = false,
     val showAddFinanceModal: Boolean = false,
     val snackbarMessage: String? = null
@@ -89,22 +97,52 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     private val scanner = StorageScanner()
     private val gasClient = GasClient()
     private val linuxClient = LinuxAgentClient()
-    private val aiClient = AiChatClient()
+    private val xiaozhiOtaClient = XiaozhiOtaClient()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _uiState = MutableStateFlow(
         PocketUiState(
             isDarkTheme = prefs.isDarkTheme,
             cloudConfig = prefs.getCloudConfig(),
             linuxConfig = prefs.getLinuxAgentConfig(),
-            aiConfig = prefs.getAiConfig(),
+            xiaozhiConfig = prefs.getXiaozhiConfig(),
             automation = prefs.getAutomationSettings(),
             freedBytesTotal = prefs.getFreedBytesTotal()
         )
     )
     val uiState: StateFlow<PocketUiState> = _uiState.asStateFlow()
 
+    private val xiaozhiClient = XiaozhiClient(
+        onStateChanged = { nextState ->
+            _uiState.update {
+                it.copy(
+                    xiaozhiState = nextState,
+                    xiaozhiError = if (nextState == XiaozhiState.READY) null else it.xiaozhiError,
+                    xiaozhiActivationCode = if (nextState == XiaozhiState.READY) null else it.xiaozhiActivationCode
+                )
+            }
+        },
+        onEmotionChanged = { emotion ->
+            _uiState.update { it.copy(xiaozhiEmotion = emotion) }
+        },
+        onTranscript = { isUser, text, tag ->
+            appendVoiceMessage(isUser = isUser, text = text, actionTag = tag)
+        },
+        onError = { err ->
+            _uiState.update { it.copy(xiaozhiError = err, snackbarMessage = err) }
+        },
+        onExecuteMcpTool = { name, args ->
+            executeMcpTool(name, args)
+        }
+    )
+
     init {
         refreshAll()
+    }
+
+    override fun onCleared() {
+        xiaozhiClient.disconnect()
+        super.onCleared()
     }
 
     fun refreshAll() {
@@ -179,10 +217,6 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             }
             state.copy(selectedFilePaths = next)
         }
-    }
-
-    fun clearFileSelection() {
-        _uiState.update { it.copy(selectedFilePaths = emptySet()) }
     }
 
     fun runStorageScan() {
@@ -516,29 +550,86 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun saveAiConfig(config: AiAssistantConfig) {
-        prefs.saveAiConfig(config)
+    fun saveXiaozhiOtaUrl(otaUrl: String) {
+        val current = prefs.getXiaozhiConfig()
+        val updated = current.copy(otaUrl = otaUrl.trim().ifBlank { PocketCarePrefs.DEFAULT_XIAOZHI_OTA })
+        prefs.saveXiaozhiConfig(updated)
         _uiState.update {
             it.copy(
-                aiConfig = prefs.getAiConfig(),
-                snackbarMessage = "Pengaturan Xiaozhi AI tersimpan."
+                xiaozhiConfig = prefs.getXiaozhiConfig(),
+                snackbarMessage = "URL server Xiaozhi tersimpan."
             )
         }
     }
 
-    fun toggleAutoSpeak() {
-        val current = _uiState.value.aiConfig
-        val updated = current.copy(autoSpeakReplies = !current.autoSpeakReplies)
-        prefs.saveAiConfig(updated)
-        _uiState.update { it.copy(aiConfig = updated) }
+    fun connectXiaozhi() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    xiaozhiState = XiaozhiState.CHECKING_OTA,
+                    xiaozhiError = null,
+                    xiaozhiActivationCode = null,
+                    xiaozhiActivationMessage = null
+                )
+            }
+            val currentCfg = prefs.getXiaozhiConfig()
+            val otaRes = withContext(Dispatchers.IO) { xiaozhiOtaClient.checkOta(currentCfg) }
+
+            if (!otaRes.ok) {
+                _uiState.update {
+                    it.copy(
+                        xiaozhiState = XiaozhiState.DISCONNECTED,
+                        xiaozhiError = otaRes.error ?: "Gagal cek Xiaozhi OTA."
+                    )
+                }
+                return@launch
+            }
+
+            val updatedCfg = currentCfg.copy(
+                wsUrl = otaRes.wsUrl,
+                wsToken = otaRes.wsToken
+            )
+            prefs.saveXiaozhiConfig(updatedCfg)
+            _uiState.update { it.copy(xiaozhiConfig = updatedCfg) }
+
+            if (otaRes.activationCode != null) {
+                _uiState.update {
+                    it.copy(
+                        xiaozhiState = XiaozhiState.AWAITING_ACTIVATION,
+                        xiaozhiActivationCode = otaRes.activationCode,
+                        xiaozhiActivationMessage = otaRes.activationMessage
+                            ?: "Buka xiaozhi.me, tambahkan perangkat baru, lalu masukkan kode 6 digit ini."
+                    )
+                }
+                return@launch
+            }
+
+            xiaozhiClient.connect(updatedCfg)
+        }
     }
 
-    fun setVoiceListening(active: Boolean) {
-        _uiState.update { it.copy(isVoiceListening = active) }
+    fun disconnectXiaozhi() {
+        xiaozhiClient.disconnect()
+        _uiState.update {
+            it.copy(
+                xiaozhiState = XiaozhiState.DISCONNECTED,
+                xiaozhiEmotion = "",
+                xiaozhiError = null
+            )
+        }
     }
 
-    fun consumePendingSpeech() {
-        _uiState.update { it.copy(pendingSpeechText = null) }
+    fun startXiaozhiListening() {
+        xiaozhiClient.startListening()
+    }
+
+    fun stopXiaozhiListening() {
+        xiaozhiClient.stopListening(sendStopEvent = true)
+    }
+
+    fun abortXiaozhiSpeaking() {
+        xiaozhiClient.abortSpeaking()
+        _uiState.update { it.copy(xiaozhiState = XiaozhiState.READY) }
     }
 
     fun clearVoiceHistory() {
@@ -549,123 +640,188 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         val prompt = rawText.trim()
         if (prompt.isBlank()) return
 
-        val nowIso = ByteFormatter.formatIsoNow()
-        val userMsg = VoiceMessage(
-            id = UUID.randomUUID().toString(),
-            isUser = true,
-            text = prompt,
-            timestamp = nowIso
-        )
-        _uiState.update {
-            it.copy(
-                voiceMessages = (it.voiceMessages + userMsg).takeLast(40),
-                isVoiceProcessing = true,
-                isVoiceListening = false
-            )
+        appendVoiceMessage(isUser = true, text = prompt, actionTag = null)
+
+        // Check local deterministic intents first (instant execution even offline).
+        val intent = VoiceCommandRouter.route(prompt)
+        if (intent is VoiceIntent.FreeChat) {
+            if (xiaozhiClient.isConnected()) {
+                xiaozhiClient.sendTextUtterance(prompt)
+            } else {
+                appendVoiceMessage(
+                    isUser = false,
+                    text = "Xiaozhi AI belum terhubung. Tekan HUBUNGKAN XIAOZHI di atas (pakai kode 6 digit xiaozhi.me) untuk ngobrol langsung dengan Xiaozhi asli.",
+                    actionTag = "INFO"
+                )
+            }
+            return
         }
 
         viewModelScope.launch {
-            val ctx = getApplication<Application>()
-            val intent = VoiceCommandRouter.route(prompt)
-            val (tag, reply) = withContext(Dispatchers.IO) {
-                when (intent) {
-                    is VoiceIntent.PlayMusic -> {
-                        if (intent.targetLaptop) {
-                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "play_music", mapOf("query" to intent.query))
-                            "LINUX MUSIK" to res.message
-                        } else {
-                            val msg = withContext(Dispatchers.Main) {
-                                AndroidMediaController.playMusicOnPhone(ctx, intent.query)
-                            }
-                            "MUSIK HP" to msg
-                        }
-                    }
-                    is VoiceIntent.MediaControl -> {
-                        if (intent.targetLaptop) {
-                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "media_${intent.command}")
-                            "LINUX MUSIK" to res.message
-                        } else {
-                            val msg = withContext(Dispatchers.Main) {
-                                AndroidMediaController.dispatchMediaKey(ctx, intent.command)
-                            }
-                            "MUSIK HP" to msg
-                        }
-                    }
-                    is VoiceIntent.SetVolume -> {
-                        if (intent.targetLaptop) {
-                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "set_volume", mapOf("value" to intent.percent))
-                            "LINUX VOL" to res.message
-                        } else {
-                            val msg = withContext(Dispatchers.Main) {
-                                AndroidMediaController.setPhoneVolume(ctx, intent.percent)
-                            }
-                            "VOLUME HP" to msg
-                        }
-                    }
-                    is VoiceIntent.CheckStatus -> {
-                        if (intent.targetLaptop) {
-                            val res = linuxClient.sendAction(_uiState.value.linuxConfig, "system_status")
-                            "LINUX STATUS" to res.message
-                        } else {
-                            val tel = monitor.readTelemetry()
-                            val msg = "RAM bebas HP kamu ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}. " +
-                                "Penyimpanan internal tersisa ${ByteFormatter.formatBytes(tel.storageAvailBytes)} bebas, baterai ${tel.batteryPercent}%."
-                            "STATUS HP" to msg
-                        }
-                    }
-                    is VoiceIntent.RecordFinance -> {
-                        val iso = ByteFormatter.formatIsoNow()
-                        val entry = FinanceEntry(
-                            id = UUID.randomUUID().toString(),
-                            timestamp = iso,
-                            direction = intent.direction,
-                            amount = intent.amount,
-                            merchant = intent.merchant,
-                            sourceApp = "Xiaozhi Suara",
-                            category = intent.category,
-                            rawNote = prompt.take(200),
-                            synced = false
-                        )
-                        db.insertFinance(entry)
-                        val label = if (intent.direction == "IN") "pemasukan" else "pengeluaran"
-                        db.logActivity(
-                            iso,
-                            "Xiaozhi",
-                            "Catat $label ${ByteFormatter.formatRupiah(intent.amount)}",
-                            intent.merchant
-                        )
-                        CloudSyncWorker.enqueueImmediate(ctx, _uiState.value.automation.wifiOnlySync)
-                        "SHEETS" to "Siap, $label ${ByteFormatter.formatRupiah(intent.amount)} untuk ${intent.merchant} sudah dicatat dan masuk antrean Google Sheets."
-                    }
-                    is VoiceIntent.LinuxAction -> {
-                        val extras = if (intent.appName.isNotBlank()) mapOf("app" to intent.appName) else emptyMap()
-                        val res = linuxClient.sendAction(_uiState.value.linuxConfig, intent.action, extras)
-                        "LINUX" to res.message
-                    }
-                    is VoiceIntent.FreeChat -> {
-                        val tel = monitor.readTelemetry()
-                        val summary = "RAM bebas ${ByteFormatter.formatBytes(tel.ramAvailBytes)}, storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%."
-                        val (ok, ans) = aiClient.ask(_uiState.value.aiConfig, intent.prompt, summary)
-                        (if (ok) "XIAOZHI AI" else "INFO") to ans
-                    }
-                }
-            }
-
-            val botMsg = VoiceMessage(
-                id = UUID.randomUUID().toString(),
-                isUser = false,
-                text = reply,
-                actionTag = tag,
-                timestamp = ByteFormatter.formatIsoNow()
-            )
-            _uiState.update {
-                it.copy(
-                    voiceMessages = (it.voiceMessages + botMsg).takeLast(40),
-                    isVoiceProcessing = false,
-                    pendingSpeechText = if (it.aiConfig.autoSpeakReplies) reply else null
-                )
-            }
+            _uiState.update { it.copy(isVoiceProcessing = true) }
+            val (tag, reply) = withContext(Dispatchers.IO) { executeLocalIntent(intent, prompt) }
+            appendVoiceMessage(isUser = false, text = reply, actionTag = tag)
+            _uiState.update { it.copy(isVoiceProcessing = false) }
             refreshAll()
         }
+    }
+
+    private fun executeLocalIntent(intent: VoiceIntent, rawPrompt: String): Pair<String, String> {
+        val ctx = getApplication<Application>()
+        return when (intent) {
+            is VoiceIntent.PlayMusic -> {
+                if (intent.targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "play_music", mapOf("query" to intent.query))
+                    "LINUX MUSIK" to res.message
+                } else {
+                    mainHandler.post { AndroidMediaController.playMusicOnPhone(ctx, intent.query) }
+                    "MUSIK HP" to "Memutar \"${intent.query.ifBlank { "musik" }}\" di HP."
+                }
+            }
+            is VoiceIntent.MediaControl -> {
+                if (intent.targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "media_${intent.command}")
+                    "LINUX MUSIK" to res.message
+                } else {
+                    val msg = AndroidMediaController.dispatchMediaKey(ctx, intent.command)
+                    "MUSIK HP" to msg
+                }
+            }
+            is VoiceIntent.SetVolume -> {
+                if (intent.targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "set_volume", mapOf("value" to intent.percent))
+                    "LINUX VOL" to res.message
+                } else {
+                    val msg = AndroidMediaController.setPhoneVolume(ctx, intent.percent)
+                    "VOLUME HP" to msg
+                }
+            }
+            is VoiceIntent.CheckStatus -> {
+                if (intent.targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "system_status")
+                    "LINUX STATUS" to res.message
+                } else {
+                    val tel = monitor.readTelemetry()
+                    "STATUS HP" to "RAM bebas HP ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}, " +
+                        "storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%."
+                }
+            }
+            is VoiceIntent.RecordFinance -> {
+                recordFinanceFromVoice(intent.amount, intent.direction, intent.merchant, intent.category, rawPrompt)
+            }
+            is VoiceIntent.LinuxAction -> {
+                val extras = if (intent.appName.isNotBlank()) mapOf("app" to intent.appName) else emptyMap()
+                val res = linuxClient.sendAction(_uiState.value.linuxConfig, intent.action, extras)
+                "LINUX" to res.message
+            }
+            is VoiceIntent.FreeChat -> "INFO" to ""
+        }
+    }
+
+    private fun executeMcpTool(name: String, args: JSONObject): Pair<Boolean, String> {
+        val ctx = getApplication<Application>()
+        val targetLaptop = args.optString("target", "phone").equals("laptop", ignoreCase = true)
+
+        val (ok, result) = when (name) {
+            "play_music" -> {
+                val query = args.optString("query", "")
+                if (targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "play_music", mapOf("query" to query))
+                    res.ok to res.message
+                } else {
+                    mainHandler.post { AndroidMediaController.playMusicOnPhone(ctx, query) }
+                    true to "Memutar $query di HP Android."
+                }
+            }
+            "control_media" -> {
+                val cmd = args.optString("command", "play_pause")
+                if (targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "media_$cmd")
+                    res.ok to res.message
+                } else {
+                    true to AndroidMediaController.dispatchMediaKey(ctx, cmd)
+                }
+            }
+            "set_volume" -> {
+                val pct = args.optInt("percent", 50)
+                if (targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "set_volume", mapOf("value" to pct))
+                    res.ok to res.message
+                } else {
+                    true to AndroidMediaController.setPhoneVolume(ctx, pct)
+                }
+            }
+            "get_device_status" -> {
+                if (targetLaptop) {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "system_status")
+                    res.ok to res.message
+                } else {
+                    val tel = monitor.readTelemetry()
+                    true to "RAM bebas ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}, " +
+                        "storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%."
+                }
+            }
+            "record_finance" -> {
+                val amount = args.optLong("amount", 0L)
+                val direction = args.optString("direction", "OUT").uppercase()
+                val merchant = args.optString("merchant", "Transaksi Xiaozhi")
+                val category = args.optString("category", "Suara")
+                if (amount <= 0L) {
+                    false to "Nominal Rupiah tidak valid."
+                } else {
+                    val (_, msg) = recordFinanceFromVoice(amount, direction, merchant, category, "MCP Xiaozhi")
+                    true to msg
+                }
+            }
+            "control_linux" -> {
+                val action = args.optString("action", "")
+                val app = args.optString("app", "")
+                val extras = if (app.isNotBlank()) mapOf("app" to app) else emptyMap()
+                val res = linuxClient.sendAction(_uiState.value.linuxConfig, action, extras)
+                res.ok to res.message
+            }
+            else -> false to "Tool $name tidak tersedia."
+        }
+
+        appendVoiceMessage(isUser = false, text = result, actionTag = "MCP:$name")
+        refreshAll()
+        return ok to result
+    }
+
+    private fun recordFinanceFromVoice(
+        amount: Long,
+        direction: String,
+        merchant: String,
+        category: String,
+        rawNote: String
+    ): Pair<String, String> {
+        val iso = ByteFormatter.formatIsoNow()
+        val entry = FinanceEntry(
+            id = UUID.randomUUID().toString(),
+            timestamp = iso,
+            direction = direction,
+            amount = amount,
+            merchant = merchant,
+            sourceApp = "Xiaozhi",
+            category = category,
+            rawNote = rawNote.take(200),
+            synced = false
+        )
+        db.insertFinance(entry)
+        val label = if (direction == "IN") "pemasukan" else "pengeluaran"
+        db.logActivity(iso, "Xiaozhi", "Catat $label ${ByteFormatter.formatRupiah(amount)}", merchant)
+        CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
+        return "SHEETS" to "Tercatat $label ${ByteFormatter.formatRupiah(amount)} untuk $merchant dan masuk antrean Google Sheets."
+    }
+
+    private fun appendVoiceMessage(isUser: Boolean, text: String, actionTag: String?) {
+        val msg = VoiceMessage(
+            id = UUID.randomUUID().toString(),
+            isUser = isUser,
+            text = text,
+            actionTag = actionTag,
+            timestamp = ByteFormatter.formatIsoNow()
+        )
+        _uiState.update { it.copy(voiceMessages = (it.voiceMessages + msg).takeLast(50)) }
     }
 }

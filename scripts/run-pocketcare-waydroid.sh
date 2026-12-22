@@ -2,7 +2,7 @@
 set -euo pipefail
 
 MODE="${1:-phone}"
-APK_PATH="/home/gunturaa/Documents/App-Pos/pocketcare/releases/PocketCare-v1.2.0-xiaozhi.apk"
+APK_PATH="/home/gunturaa/Documents/App-Pos/pocketcare/releases/PocketCare-v1.3.0-xiaozhi-native.apk"
 
 if [ "$MODE" = "game" ]; then
     WIN_W=1280

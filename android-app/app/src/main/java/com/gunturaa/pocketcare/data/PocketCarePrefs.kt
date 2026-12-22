@@ -63,19 +63,47 @@ class PocketCarePrefs(context: Context) {
             .apply()
     }
 
-    fun getAiConfig(): AiAssistantConfig = AiAssistantConfig(
-        geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, "") ?: "",
-        autoSpeakReplies = prefs.getBoolean(KEY_AUTO_SPEAK, true)
-    )
+    fun getXiaozhiConfig(): XiaozhiConfig {
+        var devId = prefs.getString(KEY_XZ_DEVICE_ID, "") ?: ""
+        if (devId.isBlank()) {
+            devId = generateVirtualMac()
+            prefs.edit().putString(KEY_XZ_DEVICE_ID, devId).apply()
+        }
+        var cliId = prefs.getString(KEY_XZ_CLIENT_ID, "") ?: ""
+        if (cliId.isBlank()) {
+            cliId = java.util.UUID.randomUUID().toString()
+            prefs.edit().putString(KEY_XZ_CLIENT_ID, cliId).apply()
+        }
+        return XiaozhiConfig(
+            otaUrl = prefs.getString(KEY_XZ_OTA_URL, DEFAULT_XIAOZHI_OTA) ?: DEFAULT_XIAOZHI_OTA,
+            deviceId = devId,
+            clientId = cliId,
+            wsUrl = prefs.getString(KEY_XZ_WS_URL, "") ?: "",
+            wsToken = prefs.getString(KEY_XZ_WS_TOKEN, "") ?: ""
+        )
+    }
 
-    fun saveAiConfig(config: AiAssistantConfig) {
+    fun saveXiaozhiConfig(config: XiaozhiConfig) {
         prefs.edit()
-            .putString(KEY_GEMINI_API_KEY, config.geminiApiKey.trim())
-            .putBoolean(KEY_AUTO_SPEAK, config.autoSpeakReplies)
+            .putString(KEY_XZ_OTA_URL, config.otaUrl.trim().ifBlank { DEFAULT_XIAOZHI_OTA })
+            .putString(KEY_XZ_DEVICE_ID, config.deviceId.trim())
+            .putString(KEY_XZ_CLIENT_ID, config.clientId.trim())
+            .putString(KEY_XZ_WS_URL, config.wsUrl.trim())
+            .putString(KEY_XZ_WS_TOKEN, config.wsToken.trim())
             .apply()
     }
 
+    private fun generateVirtualMac(): String {
+        val rnd = java.security.SecureRandom()
+        val bytes = ByteArray(6)
+        rnd.nextBytes(bytes)
+        // Locally administered unicast MAC (bit 1 set, bit 0 clear) matching ESP32 format.
+        bytes[0] = ((bytes[0].toInt() and 0xFC) or 0x02).toByte()
+        return bytes.joinToString(":") { "%02x".format(it) }
+    }
+
     companion object {
+        const val DEFAULT_XIAOZHI_OTA = "https://api.tenclass.net/xiaozhi/ota/"
         private const val KEY_DARK_THEME = "dark_theme"
         private const val KEY_GAS_URL = "gas_url"
         private const val KEY_API_TOKEN = "api_token"
@@ -89,7 +117,10 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_FREED_BYTES_TOTAL = "freed_bytes_total"
         private const val KEY_LINUX_URL = "linux_agent_url"
         private const val KEY_LINUX_TOKEN = "linux_agent_token"
-        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
-        private const val KEY_AUTO_SPEAK = "auto_speak_replies"
+        private const val KEY_XZ_OTA_URL = "xiaozhi_ota_url"
+        private const val KEY_XZ_DEVICE_ID = "xiaozhi_device_id"
+        private const val KEY_XZ_CLIENT_ID = "xiaozhi_client_id"
+        private const val KEY_XZ_WS_URL = "xiaozhi_ws_url"
+        private const val KEY_XZ_WS_TOKEN = "xiaozhi_ws_token"
     }
 }

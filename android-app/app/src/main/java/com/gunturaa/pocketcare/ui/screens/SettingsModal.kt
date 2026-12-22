@@ -26,11 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.gunturaa.pocketcare.data.AiAssistantConfig
 import com.gunturaa.pocketcare.data.CloudConfig
 import com.gunturaa.pocketcare.data.LinuxAgentConfig
 import com.gunturaa.pocketcare.ui.PocketUiState
@@ -49,7 +49,8 @@ fun SettingsModal(
     onTestConnection: (CloudConfig) -> Unit,
     onSaveLinuxConfig: (LinuxAgentConfig) -> Unit,
     onTestLinuxConnection: (LinuxAgentConfig) -> Unit,
-    onSaveAiConfig: (AiAssistantConfig) -> Unit,
+    onSaveXiaozhiOtaUrl: (String) -> Unit,
+    onConnectXiaozhi: () -> Unit,
     onOpenStoragePermission: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
@@ -65,7 +66,7 @@ fun SettingsModal(
     var linuxUrl by remember(state.linuxConfig) { mutableStateOf(state.linuxConfig.agentUrl) }
     var linuxToken by remember(state.linuxConfig) { mutableStateOf(state.linuxConfig.token) }
 
-    var geminiKey by remember(state.aiConfig) { mutableStateOf(state.aiConfig.geminiApiKey) }
+    var xiaozhiOtaUrl by remember(state.xiaozhiConfig) { mutableStateOf(state.xiaozhiConfig.otaUrl) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -96,7 +97,7 @@ fun SettingsModal(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "CLOUD, LINUX & IZIN",
+                            text = "CLOUD, XIAOZHI & LINUX",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
                             color = colors.textPrimary
@@ -109,7 +110,51 @@ fun SettingsModal(
                     HorizontalDivider(color = colors.border, thickness = 2.dp)
 
                     Text(
-                        text = "1. GOOGLE APPS SCRIPT CLOUD",
+                        text = "1. XIAOZHI AI SERVER (ASLI, TANPA ESP32)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = colors.accentText
+                    )
+                    Text(
+                        text = "Virtual Device ID (MAC): ${state.xiaozhiConfig.deviceId}",
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                    OutlinedTextField(
+                        value = xiaozhiOtaUrl,
+                        onValueChange = { xiaozhiOtaUrl = it },
+                        label = { Text("Xiaozhi OTA URL (resmi atau self-host)") },
+                        placeholder = { Text("https://api.tenclass.net/xiaozhi/ota/") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SecondaryActionButton(
+                            text = "SIMPAN URL",
+                            onClick = { onSaveXiaozhiOtaUrl(xiaozhiOtaUrl) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PrimaryActionButton(
+                            text = "CEK OTA / SAMBUNG",
+                            onClick = {
+                                onSaveXiaozhiOtaUrl(xiaozhiOtaUrl)
+                                onDismiss()
+                                onConnectXiaozhi()
+                            },
+                            modifier = Modifier.weight(1.2f)
+                        )
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+                    HorizontalDivider(color = colors.border, thickness = 2.dp)
+                    Spacer(Modifier.height(2.dp))
+
+                    Text(
+                        text = "2. GOOGLE APPS SCRIPT CLOUD",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Black,
                         color = colors.accentText
@@ -167,7 +212,7 @@ fun SettingsModal(
                     Spacer(Modifier.height(2.dp))
 
                     Text(
-                        text = "2. KONTROL LAPTOP LINUX MINT",
+                        text = "3. KONTROL LAPTOP LINUX MINT",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Black,
                         color = colors.accentText
@@ -218,36 +263,12 @@ fun SettingsModal(
                     Spacer(Modifier.height(2.dp))
 
                     Text(
-                        text = "3. XIAOZHI AI CHAT (OPSIONAL)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = colors.accentText
-                    )
-                    OutlinedTextField(
-                        value = geminiKey,
-                        onValueChange = { geminiKey = it },
-                        label = { Text("Gemini API Key (untuk ngobrol bebas)") },
-                        placeholder = { Text("AIza... (kosongkan untuk mode perintah lokal)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    PrimaryActionButton(
-                        text = "SIMPAN AI KEY",
-                        onClick = { onSaveAiConfig(state.aiConfig.copy(geminiApiKey = geminiKey)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(Modifier.height(2.dp))
-                    HorizontalDivider(color = colors.border, thickness = 2.dp)
-                    Spacer(Modifier.height(2.dp))
-
-                    Text(
                         text = "4. CHECKLIST IZIN ANDROID",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Black,
                         color = colors.accentText
                     )
-                    PermissionRow("Mikrofon (Asisten Suara Xiaozhi)", state.permissions.recordAudio, onRequestRecordAudio)
+                    PermissionRow("Mikrofon (Streaming Suara Xiaozhi)", state.permissions.recordAudio, onRequestRecordAudio)
                     PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
                     PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
                     PermissionRow("Akses Notifikasi (Finance & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)

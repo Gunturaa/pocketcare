@@ -1,14 +1,11 @@
 package com.gunturaa.pocketcare
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,13 +59,10 @@ import com.gunturaa.pocketcare.ui.screens.StorageScreen
 import com.gunturaa.pocketcare.ui.screens.VoiceScreen
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.PocketCareTheme
-import java.util.Locale
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+class MainActivity : ComponentActivity() {
 
     private val viewModel: PocketCareViewModel by viewModels()
-    private var tts: TextToSpeech? = null
-    private var ttsReady: Boolean = false
 
     private val legacyStoragePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -86,26 +80,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.refreshAll()
-        if (granted) launchSpeechRecognizer()
-    }
-
-    private val speechRecognizerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        viewModel.setVoiceListening(false)
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val spoken = matches?.firstOrNull().orEmpty().trim()
-            if (spoken.isNotBlank()) {
-                viewModel.submitVoicePrompt(spoken)
-            }
-        }
+        if (granted) viewModel.startXiaozhiListening()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tts = TextToSpeech(this, this)
-
         setContent {
             val state by viewModel.uiState.collectAsState()
             val snackbarHostState = remember { SnackbarHostState() }
@@ -115,14 +94,6 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 if (msg != null) {
                     snackbarHostState.showSnackbar(msg)
                     viewModel.clearSnackbar()
-                }
-            }
-
-            LaunchedEffect(state.pendingSpeechText) {
-                val speakText = state.pendingSpeechText
-                if (speakText != null) {
-                    speakOut(speakText)
-                    viewModel.consumePendingSpeech()
                 }
             }
 
@@ -193,9 +164,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             )
                             AppTab.VOICE -> VoiceScreen(
                                 state = state,
-                                onStartVoiceCapture = { startVoiceInputWithPermission() },
+                                onConnectXiaozhi = { viewModel.connectXiaozhi() },
+                                onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                onStartListening = { startXiaozhiMicWithPermission() },
+                                onStopListening = { viewModel.stopXiaozhiListening() },
+                                onAbortSpeaking = { viewModel.abortXiaozhiSpeaking() },
+                                onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
                                 onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
-                                onToggleAutoSpeak = { viewModel.toggleAutoSpeak() },
                                 onClearHistory = { viewModel.clearVoiceHistory() },
                                 onOpenSettings = { viewModel.openSettings(true) }
                             )
@@ -210,7 +185,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             onTestConnection = { viewModel.testCloudConnection(it) },
                             onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
                             onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
-                            onSaveAiConfig = { viewModel.saveAiConfig(it) },
+                            onSaveXiaozhiOtaUrl = { viewModel.saveXiaozhiOtaUrl(it) },
+                            onConnectXiaozhi = {
+                                viewModel.selectTab(AppTab.VOICE)
+                                viewModel.connectXiaozhi()
+                            },
                             onOpenStoragePermission = { requestStoragePermission() },
                             onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
                             onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
@@ -224,53 +203,23 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val idLocale = Locale("id", "ID")
-            val res = tts?.setLanguage(idLocale)
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts?.setLanguage(Locale.getDefault())
-            }
-            ttsReady = true
-        }
-    }
-
     override fun onResume() {
         super.onResume()
         viewModel.refreshAll()
     }
 
-    override fun onDestroy() {
-        tts?.stop()
-        tts?.shutdown()
-        super.onDestroy()
-    }
-
-    private fun speakOut(text: String) {
-        if (!ttsReady) return
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pocketcare_tts")
-    }
-
-    private fun startVoiceInputWithPermission() {
+    private fun startXiaozhiMicWithPermission() {
         if (viewModel.uiState.value.permissions.recordAudio) {
-            launchSpeechRecognizer()
+            viewModel.startXiaozhiListening()
         } else {
             recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    private fun launchSpeechRecognizer() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Bicara ke Xiaozhi (contoh: Putar lagu Tulus / Cek RAM)")
-        }
+    private fun openExternalUrl(url: String) {
         try {
-            viewModel.setVoiceListening(true)
-            speechRecognizerLauncher.launch(intent)
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Exception) {
-            viewModel.setVoiceListening(false)
-            viewModel.submitVoicePrompt("Bantuan perintah suara")
         }
     }
 
@@ -340,7 +289,7 @@ private fun PocketTopBar(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Xiaozhi & Perawatan 3/32",
+                        text = "Xiaozhi AI & Perawatan 3/32",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -355,7 +304,7 @@ private fun PocketTopBar(
                 )
                 HeaderBrutalAction(
                     label = "CLOUD",
-                    contentDesc = "Buka pengaturan cloud, linux, dan izin",
+                    contentDesc = "Buka pengaturan cloud, xiaozhi, linux, dan izin",
                     highlight = true,
                     onClick = onOpenSettings
                 )
