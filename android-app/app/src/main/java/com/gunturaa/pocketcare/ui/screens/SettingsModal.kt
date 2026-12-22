@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,6 +73,10 @@ fun SettingsModal(
     onSelectThemePreset: (AppThemePreset) -> Unit,
     onSelectPitaStyle: (PitaAvatarStyle) -> Unit,
     onSelectPitaColor: (PitaAvatarColor) -> Unit,
+    onPickCustomBackground: () -> Unit,
+    onClearCustomBackground: () -> Unit,
+    onChangeCustomBackgroundOpacity: (Float) -> Unit,
+    onToggleShakeToTalk: () -> Unit,
     onUpdateAutomation: (AutomationSettings) -> Unit,
     onToggleAutoListen: () -> Unit,
     onPinWidget: () -> Unit,
@@ -278,6 +283,58 @@ fun SettingsModal(
                             }
                         }
                     }
+
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = colors.border)
+                    Spacer(Modifier.height(14.dp))
+
+                    // Custom App Background (JPG / PNG / WebP / Animated GIF!)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = tr("Background Aplikasi (Gambar / GIF)", "App Background (Image / GIF)"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = if (state.customBgPath.isNotBlank()) {
+                                tr("Background kustom aktif (JPG, PNG, WebP, atau GIF bergerak).", "Custom background active (JPG, PNG, WebP, or animated GIF).")
+                            } else {
+                                tr("Pasang foto atau GIF bergerak di latar belakang aplikasi.", "Set a photo or animated GIF behind the app.")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryActionButton(
+                                text = tr("Pilih Gambar / GIF", "Pick Image / GIF"),
+                                onClick = onPickCustomBackground,
+                                modifier = Modifier.weight(1.3f)
+                            )
+                            if (state.customBgPath.isNotBlank()) {
+                                SecondaryActionButton(
+                                    text = tr("Hapus", "Remove"),
+                                    danger = true,
+                                    onClick = onClearCustomBackground,
+                                    modifier = Modifier.weight(0.7f)
+                                )
+                            }
+                        }
+                        if (state.customBgPath.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(tr("Kejelasan Background", "Background Visibility"), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                Text("${(state.customBgOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                            }
+                            Slider(
+                                value = state.customBgOpacity,
+                                onValueChange = onChangeCustomBackgroundOpacity,
+                                valueRange = 0.15f..0.85f
+                            )
+                        }
+                    }
                 }
 
                 // 3. OTOMASI Group (exact match to 10-pengaturan.webp!)
@@ -349,6 +406,12 @@ fun SettingsModal(
                             subtitle = tr("Otomatis dengar lagi setelah Pita selesai bicara", "Auto-listen after Pita finishes speaking"),
                             checked = state.autoListenEnabled,
                             onCheckedChange = { onToggleAutoListen() }
+                        )
+                        SettingSwitchRow(
+                            title = tr("Goyang HP untuk Bicara Pita", "Shake-to-Talk with Pita"),
+                            subtitle = tr("Goyang HP 2x saat aplikasi terbuka untuk langsung bicara", "Shake phone twice while app is open to talk"),
+                            checked = state.shakeToTalkEnabled,
+                            onCheckedChange = { onToggleShakeToTalk() }
                         )
                         OutlinedTextField(value = xiaozhiOtaUrl, onValueChange = { xiaozhiOtaUrl = it }, label = { Text("Xiaozhi OTA URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

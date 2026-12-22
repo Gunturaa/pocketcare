@@ -61,6 +61,7 @@ fun LaptopScreen(
     val colors = LocalPocketColors.current
     var musicQuery by remember { mutableStateOf("") }
     var volumeLevel by remember { mutableFloatStateOf(65f) }
+    var brightnessLevel by remember { mutableFloatStateOf(75f) }
     val busy = state.isRunningLinuxAction
     val connected = state.linuxConfig.isConfigured
 
@@ -267,7 +268,7 @@ fun LaptopScreen(
                     }
                 }
 
-                // Media Play/Pause + Boss Key Tile
+                // Interactive Brightness Slider Tile (exact match to 06-remote-laptop-dark.webp!)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -276,15 +277,45 @@ fun LaptopScreen(
                         .border(1.dp, darkBorder, RoundedCornerShape(22.dp))
                         .padding(16.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(tr("Media & Slide", "Media & Slides"), style = MaterialTheme.typography.titleSmall, color = Color.White)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MiniDarkPill("<<", !busy, { onTriggerLaptopAction("slide_prev", emptyMap()) }, Modifier.weight(1f))
-                            MiniDarkPill("||", !busy, { onTriggerLaptopAction("media_play_pause", emptyMap()) }, Modifier.weight(1f))
-                            MiniDarkPill(">>", !busy, { onTriggerLaptopAction("slide_next", emptyMap()) }, Modifier.weight(1f))
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(tr("Kecerahan", "Brightness"), style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            Text("${brightnessLevel.toInt()}%", style = MaterialTheme.typography.bodySmall, color = Color(0xFFA0A0A8))
                         }
+                        Slider(
+                            value = brightnessLevel,
+                            onValueChange = { brightnessLevel = it },
+                            onValueChangeFinished = {
+                                onTriggerLaptopAction("set_brightness", mapOf("value" to brightnessLevel.toInt()))
+                            },
+                            valueRange = 10f..100f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color.White,
+                                inactiveTrackColor = Color(0xFF2C2C36)
+                            )
+                        )
                     }
                 }
+            }
+        }
+
+        // Slide, Media & Auto-Shutdown quick strip
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiniDarkPill("<< Slide", !busy, { onTriggerLaptopAction("slide_prev", emptyMap()) }, Modifier.weight(1f))
+                MiniDarkPill("Play/Pause", !busy, { onTriggerLaptopAction("media_play_pause", emptyMap()) }, Modifier.weight(1f))
+                MiniDarkPill("Slide >>", !busy, { onTriggerLaptopAction("slide_next", emptyMap()) }, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiniDarkPill(tr("Mati 30m", "Off 30m"), !busy, { onTriggerLaptopAction("shutdown_timer", mapOf("minutes" to 30)) }, Modifier.weight(1f))
+                MiniDarkPill(tr("Mati 60m", "Off 60m"), !busy, { onTriggerLaptopAction("shutdown_timer", mapOf("minutes" to 60)) }, Modifier.weight(1f))
+                MiniDarkPill(tr("Batal Mati", "Cancel Off"), !busy, { onTriggerLaptopAction("cancel_shutdown", emptyMap()) }, Modifier.weight(1f))
             }
         }
 

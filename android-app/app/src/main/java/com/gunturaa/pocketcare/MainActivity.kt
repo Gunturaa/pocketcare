@@ -3,12 +3,18 @@ package com.gunturaa.pocketcare
 import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import kotlin.math.sqrt
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,6 +67,7 @@ import com.gunturaa.pocketcare.core.NowPlayingState
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
 import com.gunturaa.pocketcare.ui.components.BrandDropletGlyph
+import com.gunturaa.pocketcare.ui.components.CustomBackgroundLayer
 import com.gunturaa.pocketcare.ui.components.MoonGlyph
 import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
@@ -128,6 +135,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val bgPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.setCustomBackgroundFromUri(uri)
+        }
+    }
+
+    private var sensorManager: SensorManager? = null
+    private var lastShakeEventMs: Long = 0L
+    private var shakeCount: Int = 0
+    private var lastShakeTriggerMs: Long = 0L
+
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            if (event == null || !viewModel.uiState.value.shakeToTalkEnabled) return
+            val gx = event.values[0] / SensorManager.GRAVITY_EARTH
+            val gy = event.values[1] / SensorManager.GRAVITY_EARTH
+            val gz = event.values[2] / SensorManager.GRAVITY_EARTH
+            val gForce = sqrt((gx * gx + gy * gy + gz * gz).toDouble())
+            if (gForce > 2.35) {
+                val now = System.currentTimeMillis()
+                if (now - lastShakeTriggerMs < 2400L) return
+                if (now - lastShakeEventMs > 900L) {
+                    shakeCount = 0
+                }
+                lastShakeEventMs = now
+                shakeCount += 1
+                if (shakeCount >= 2) {
+                    shakeCount = 0
+                    lastShakeTriggerMs = now
+                    quickTalkWithPermission()
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleLaunchIntent(intent)
@@ -168,7 +214,12 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .background(colors.bg)
                     ) {
-                        if (colors.glowTop.alpha > 0f && !inSubScreen) {
+                        if (state.customBgPath.isNotBlank()) {
+                            CustomBackgroundLayer(
+                                filePath = state.customBgPath,
+                                opacity = state.customBgOpacity
+                            )
+                        } else if (colors.glowTop.alpha > 0f && !inSubScreen) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -316,6 +367,7 @@ class MainActivity : ComponentActivity() {
                                             state = state,
                                             onQuickTalk = { quickTalkWithPermission() },
                                             onConnectXiaozhi = { viewModel.connectXiaozhi() },
+                                            onRefreshConnection = { viewModel.refreshXiaozhiConnection() },
                                             onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
                                             onToggleAutoListen = { viewModel.toggleAutoListen() },
                                             onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
@@ -339,6 +391,10 @@ class MainActivity : ComponentActivity() {
                                     onSelectThemePreset = { viewModel.setThemePreset(it) },
                                     onSelectPitaStyle = { viewModel.setPitaStyle(it) },
                                     onSelectPitaColor = { viewModel.setPitaColor(it) },
+                                    onPickCustomBackground = { bgPickerLauncher.launch(arrayOf("image/*")) },
+                                    onClearCustomBackground = { viewModel.clearCustomBackground() },
+                                    onChangeCustomBackgroundOpacity = { viewModel.setCustomBackgroundOpacity(it) },
+                                    onToggleShakeToTalk = { viewModel.toggleShakeToTalk() },
                                     onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
                                     onToggleAutoListen = { viewModel.toggleAutoListen() },
                                     onPinWidget = { pinXiaozhiWidget() },
@@ -377,6 +433,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshAll()
+        val sm = sensorManager ?: (getSystemService(Context.SENSOR_SERVICE) as? SensorManager).also { sensorManager = it }
+        sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
+            sm.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_UI)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(shakeListener)
     }
 
     private fun handleLaunchIntent(intent: Intent?) {

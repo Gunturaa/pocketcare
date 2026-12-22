@@ -1,13 +1,18 @@
 package com.gunturaa.pocketcare.core
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import com.gunturaa.pocketcare.data.FinanceEntry
+import com.gunturaa.pocketcare.data.GasResponse
 import com.gunturaa.pocketcare.data.MealEntry
 import com.gunturaa.pocketcare.data.PocketCareDb
 import com.gunturaa.pocketcare.data.PocketCarePrefs
 import com.gunturaa.pocketcare.data.VoiceMessage
+import com.gunturaa.pocketcare.data.WalletCatalog
 import com.gunturaa.pocketcare.data.XiaozhiConfig
 import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.widget.PocketCareWidgetProvider
@@ -235,6 +240,13 @@ object XiaozhiSessionManager {
         client?.disconnect()
         _snapshot.update { it.copy(state = XiaozhiState.DISCONNECTED, emotion = "", error = null) }
         notifyExternalListeners(context.applicationContext)
+    }
+
+    fun forceReconnect(context: Context) {
+        ensureInitialized(context)
+        client?.disconnect(silent = true)
+        _snapshot.update { it.copy(state = XiaozhiState.DISCONNECTED, emotion = "", error = null) }
+        connect(context, startListeningOnReady = false)
     }
 
     fun toggleAutoListen(context: Context): Boolean {
@@ -531,6 +543,180 @@ object XiaozhiSessionManager {
                 val eatenPro = meals.sumOf { it.proteinG }
                 val sisa = (targetCal - eatenCal).coerceAtLeast(0)
                 true to "Hari ini sudah masuk $eatenCal dari target $targetCal kkal (sisa $sisa kkal) dan protein ${eatenPro}g dari ${targetPro}g."
+            }
+            "toggle_flashlight" -> {
+                val enable = args.optBoolean("on", true)
+                AndroidUtilityController.setFlashlight(ctx, enable)
+            }
+            "open_phone_app_or_whatsapp" -> {
+                val waTarget = args.optString("whatsapp_target", "")
+                val waMsg = args.optString("message", "")
+                val app = args.optString("app", "")
+                if (waTarget.isNotBlank() || waMsg.isNotBlank()) {
+                    mainHandler.post { AndroidUtilityController.openWhatsAppDraft(ctx, waTarget, waMsg) }
+                    true to "Membuka WhatsApp siap kirim pesan."
+                } else {
+                    var res = false to "Sebutkan nama aplikasi."
+                    mainHandler.post { AndroidUtilityController.openInstalledApp(ctx, app) }
+                    res = true to "Membuka aplikasi $app."
+                    res
+                }
+            }
+            "hibernate_ram_apps" -> {
+                val apps = monitor.listRecentHeavyApps()
+                val target = apps.firstOrNull()
+                if (target == null) {
+                    false to "Tidak ada aplikasi latar terdeteksi atau izin Usage Access belum aktif."
+                } else {
+                    val perms = monitor.checkPermissions()
+                    if (perms.accessibilityHibernate) {
+                        HibernateSession.arm(durationMs = 10_000L)
+                    }
+                    mainHandler.post {
+                        try {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${target.packageName}")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            ctx.startActivity(intent)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    true to "Menidurkan ${target.appName} untuk melegakan RAM."
+                }
+            }
+            "get_weather" -> {
+                val city = args.optString("city", "Yogyakarta")
+                WeatherClient.fetchWeatherSummary(city)
+            }
+            "get_wallet_balances" -> {
+                val queryAcc = args.optString("account", "").trim()
+                val db = PocketCareDb(ctx)
+                val entries = db.listFinance(500)
+                val balances = WalletCatalog.ALL.map { spec ->
+                    val base = prefs.getWalletBaseBalance(spec.id)
+                    val baseTs = prefs.getWalletUpdatedAt(spec.id)
+                    val delta = entries.filter {
+                        WalletCatalog.matchAccountId(it.sourceApp) == spec.id && (baseTs.isBlank() || it.timestamp > baseTs)
+                    }.sumOf { e ->
+                        when (e.direction) {
+                            "IN", "TRANSFER_IN" -> e.amount
+                            "OUT", "TRANSFER_OUT" -> -e.amount
+                            else -> 0L
+                        }
+                    }
+                    spec to (base + delta).coerceAtLeast(0L)
+                }
+                if (queryAcc.isNotBlank()) {
+                    val accId = WalletCatalog.matchAccountId(queryAcc)
+                    val matched = balances.firstOrNull { it.first.id == accId }
+                    if (matched != null) {
+                        true to "Saldo ${matched.first.name} saat ini ${ByteFormatter.formatRupiah(matched.second)}."
+                    } else {
+                        false to "Dompet $queryAcc tidak ditemukan."
+                    }
+                } else {
+                    val total = balances.sumOf { it.second }
+                    val activeStr = balances.filter { it.second > 0L }.joinToString(", ") { "${it.first.name} ${ByteFormatter.formatRupiah(it.second)}" }
+                    val detail = if (activeStr.isNotBlank()) " Rincian: $activeStr." else ""
+                    true to "Total saldo semua dompet ${ByteFormatter.formatRupiah(total)}.$detail"
+                }
+            }
+            "transfer_wallet" -> {
+                val fromId = WalletCatalog.matchAccountId(args.optString("from_account", ""))
+                val toId = WalletCatalog.matchAccountId(args.optString("to_account", ""))
+                val amount = args.optLong("amount", 0L)
+                if (amount <= 0L || fromId == toId) {
+                    false to "Akun asal, akun tujuan, atau nominal transfer tidak valid."
+                } else {
+                    val db = PocketCareDb(ctx)
+                    val iso = ByteFormatter.formatIsoNow()
+                    val fromName = WalletCatalog.displayName(fromId)
+                    val toName = WalletCatalog.displayName(toId)
+                    db.insertFinance(FinanceEntry(UUID.randomUUID().toString(), iso, "TRANSFER_OUT", amount, "Transfer ke $toName", fromName, "Transfer", "Pita Voice", false))
+                    db.insertFinance(FinanceEntry(UUID.randomUUID().toString(), iso, "TRANSFER_IN", amount, "Transfer dari $fromName", toName, "Transfer", "Pita Voice", false))
+                    true to "Berhasil transfer ${ByteFormatter.formatRupiah(amount)} dari $fromName ke $toName."
+                }
+            }
+            "log_weight" -> {
+                val kg = args.optDouble("weight_kg", 0.0).toFloat()
+                if (kg !in 25f..200f) {
+                    false to "Berat badan tidak valid (harus antara 25 sampai 200 kg)."
+                } else {
+                    val db = PocketCareDb(ctx)
+                    val dateIso = ByteFormatter.formatIsoNow().substring(0, 10)
+                    db.insertWeightLog(dateIso, kg)
+                    val profile = prefs.getBulkingProfile()
+                    prefs.saveBulkingProfile(profile.copy(currentWeightKg = kg))
+                    val diff = (profile.targetWeightKg - kg).coerceAtLeast(0f)
+                    true to "Berat badan ${"%.1f".format(kg)} kg dicatat. Sisa ${"%.1f".format(diff)} kg lagi menuju target ${"%.1f".format(profile.targetWeightKg)} kg."
+                }
+            }
+            "set_music_sleep_timer" -> {
+                val mins = args.optInt("minutes", 30).coerceIn(0, 180)
+                val msg = BackgroundMusicPlayer.setSleepTimer(ctx, mins)
+                true to msg
+            }
+            "start_focus_pomodoro" -> {
+                val mins = args.optInt("minutes", 25).coerceIn(5, 120)
+                val playLofi = args.optBoolean("play_lofi", true)
+                mainHandler.post { AndroidUtilityController.setTimer(ctx, mins, "Fokus Pomodoro Pita") }
+                if (playLofi) {
+                    client?.prepareForExternalMedia()
+                    AndroidMediaController.playMusicOnPhone(ctx, "lofi hip hop study beats")
+                }
+                true to "Mode Fokus $mins menit dimulai${if (playLofi) " dengan musik lofi di latar belakang" else ""}."
+            }
+            "manage_notes" -> {
+                val db = PocketCareDb(ctx)
+                val act = args.optString("action", "list").lowercase()
+                when (act) {
+                    "add" -> {
+                        val content = args.optString("content", "").trim()
+                        if (content.isBlank()) false to "Isi catatan kosong."
+                        else {
+                            db.insertNote(ByteFormatter.formatIsoNow(), content)
+                            true to "Catatan disimpan: $content"
+                        }
+                    }
+                    "delete" -> {
+                        val q = args.optString("query", "").trim()
+                        val deleted = db.deleteNoteByQuery(q)
+                        if (deleted > 0) true to "Berhasil menghapus $deleted catatan yang cocok dengan '$q'."
+                        else false to "Catatan dengan kata '$q' tidak ditemukan."
+                    }
+                    else -> {
+                        val notes = db.listNotes(10)
+                        if (notes.isEmpty()) true to "Belum ada catatan tersimpan di memori Pita."
+                        else true to "Catatan kamu (${notes.size}): " + notes.mapIndexed { i, p -> "${i + 1}. ${p.second}" }.joinToString("; ")
+                    }
+                }
+            }
+            "get_daily_briefing" -> {
+                val city = args.optString("city", "Yogyakarta")
+                val (_, weather) = WeatherClient.fetchWeatherSummary(city)
+                val tel = monitor.readTelemetry()
+                val db = PocketCareDb(ctx)
+                val dateIso = ByteFormatter.formatIsoNow().substring(0, 10)
+                val meals = db.listMealsForDate(dateIso)
+                val profile = prefs.getBulkingProfile()
+                val targetCal = BulkingPlanner.computeTargetCalories(profile)
+                val eatenCal = meals.sumOf { it.calories }
+                val notes = db.listNotes(3)
+                val noteStr = if (notes.isEmpty()) "Tidak ada catatan mendesak." else "Catatan aktif: ${notes.joinToString(", ") { it.second }}."
+                val finance = computeDailySummaryText(ctx)
+                true to "Briefing kamu: $weather $finance Kalori bulking $eatenCal dari $targetCal kkal. HP: RAM bebas ${ByteFormatter.formatBytes(tel.ramAvailBytes)}, storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%. $noteStr"
+            }
+            "laptop_power_and_display" -> {
+                val act = args.optString("action", "").lowercase()
+                val value = args.optInt("value", 60)
+                val res = when (act) {
+                    "set_brightness" -> linuxClient.sendAction(linuxCfg, "set_brightness", mapOf("value" to value))
+                    "shutdown_timer" -> linuxClient.sendAction(linuxCfg, "shutdown_timer", mapOf("minutes" to value))
+                    "cancel_shutdown" -> linuxClient.sendAction(linuxCfg, "cancel_shutdown")
+                    else -> GasResponse(false, "Aksi $act tidak dikenal.")
+                }
+                res.ok to res.message
             }
             else -> false to "Tool $name tidak tersedia."
         }

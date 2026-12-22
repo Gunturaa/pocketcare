@@ -251,6 +251,40 @@ def suspend_laptop() -> tuple[bool, str]:
         return False, str(exc)
 
 
+def set_brightness(percent: int) -> tuple[bool, str]:
+    pct = max(10, min(100, int(percent)))
+    if shutil.which("brightnessctl"):
+        ok, out = run_cmd(["brightnessctl", "set", f"{pct}%"])
+        if ok:
+            return True, f"Kecerahan layar laptop diatur ke {pct}%."
+    if shutil.which("xrandr"):
+        ok_list, out_list = run_cmd(["xrandr", "--query"])
+        if ok_list:
+            for line in out_list.splitlines():
+                if " connected" in line:
+                    display = line.split()[0]
+                    val = round(pct / 100.0, 2)
+                    ok_set, _ = run_cmd(["xrandr", "--output", display, "--brightness", str(val)])
+                    if ok_set:
+                        return True, f"Kecerahan layar ({display}) diatur ke {pct}%."
+    return False, "Tidak menemukan brightnessctl/xrandr untuk mengatur kecerahan layar."
+
+
+def schedule_shutdown(minutes: int) -> tuple[bool, str]:
+    mins = max(1, min(720, int(minutes)))
+    ok, out = run_cmd(["shutdown", "-h", f"+{mins}"])
+    if ok:
+        return True, f"Laptop dijadwalkan mati otomatis dalam {mins} menit."
+    return False, f"Gagal menjadwalkan shutdown: {out}"
+
+
+def cancel_shutdown() -> tuple[bool, str]:
+    ok, out = run_cmd(["shutdown", "-c"])
+    if ok:
+        return True, "Jadwal mati otomatis laptop dibatalkan."
+    return False, f"Tidak ada jadwal shutdown aktif atau gagal membatalkan: {out}"
+
+
 def clipboard_get() -> tuple[bool, str, str]:
     if shutil.which("xclip"):
         ok, out = run_cmd(["xclip", "-o", "-selection", "clipboard"])
@@ -482,6 +516,15 @@ def make_handler(expected_token: str):
                 self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
             elif action == "suspend":
                 ok, msg = suspend_laptop()
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
+            elif action == "set_brightness":
+                ok, msg = set_brightness(int(payload.get("value", 70)))
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
+            elif action == "shutdown_timer":
+                ok, msg = schedule_shutdown(int(payload.get("minutes", 30)))
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
+            elif action == "cancel_shutdown":
+                ok, msg = cancel_shutdown()
                 self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
             elif action == "clipboard_get":
                 ok, msg, clip = clipboard_get()

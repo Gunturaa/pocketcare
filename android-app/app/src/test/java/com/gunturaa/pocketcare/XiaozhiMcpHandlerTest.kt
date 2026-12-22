@@ -29,7 +29,7 @@ class XiaozhiMcpHandlerTest {
         val listRes = XiaozhiMcpHandler.handleRpc(listReq) { _, _ -> true to "" }
         assertNotNull(listRes)
         val tools = listRes!!.getJSONObject("result").getJSONArray("tools")
-        assertEquals(12, tools.length())
+        assertEquals(24, tools.length())
     }
 
     @Test

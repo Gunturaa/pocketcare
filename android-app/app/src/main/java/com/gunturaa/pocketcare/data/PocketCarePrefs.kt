@@ -50,6 +50,18 @@ class PocketCarePrefs(context: Context) {
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
 
+    var customBgPath: String
+        get() = prefs.getString(KEY_CUSTOM_BG_PATH, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CUSTOM_BG_PATH, value).apply()
+
+    var customBgOpacity: Float
+        get() = prefs.getFloat(KEY_CUSTOM_BG_OPACITY, 0.45f).coerceIn(0.15f, 0.85f)
+        set(value) = prefs.edit().putFloat(KEY_CUSTOM_BG_OPACITY, value.coerceIn(0.15f, 0.85f)).apply()
+
+    var shakeToTalkEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SHAKE_TO_TALK, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHAKE_TO_TALK, value).apply()
+
     fun getCloudConfig(): CloudConfig = CloudConfig(
         gasUrl = prefs.getString(KEY_GAS_URL, "") ?: "",
         apiToken = prefs.getString(KEY_API_TOKEN, "") ?: "",
@@ -188,6 +200,9 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_HIDE_BALANCE = "hide_balance"
         private const val KEY_USER_NAME = "user_nickname"
         private const val KEY_ONBOARDING_DONE = "onboarding_done_v4"
+        private const val KEY_CUSTOM_BG_PATH = "custom_bg_path"
+        private const val KEY_CUSTOM_BG_OPACITY = "custom_bg_opacity"
+        private const val KEY_SHAKE_TO_TALK = "shake_to_talk_enabled"
         private const val KEY_GAS_URL = "gas_url"
         private const val KEY_API_TOKEN = "api_token"
         private const val KEY_DEVICE_NAME = "device_name"

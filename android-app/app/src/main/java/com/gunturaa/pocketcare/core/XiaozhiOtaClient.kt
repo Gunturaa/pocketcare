@@ -21,8 +21,10 @@ data class XiaozhiOtaResult(
 class XiaozhiOtaClient {
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .dns(XiaozhiDnsResolver)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
         .build()
 
     fun checkOta(config: XiaozhiConfig): XiaozhiOtaResult {

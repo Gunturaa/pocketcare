@@ -68,6 +68,9 @@ data class PocketUiState(
     val userName: String = "Guntur",
     val pitaStyle: PitaAvatarStyle = PitaAvatarStyle.DROPLET,
     val pitaColor: PitaAvatarColor = PitaAvatarColor.AUTO,
+    val customBgPath: String = "",
+    val customBgOpacity: Float = 0.45f,
+    val shakeToTalkEnabled: Boolean = true,
     val nowPlaying: NowPlayingState = NowPlayingState(),
     val telemetry: DeviceTelemetry? = null,
     val permissions: PermissionStatus = PermissionStatus(false, false, false, false, false, false),
@@ -142,6 +145,9 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             userName = prefs.userName,
             pitaStyle = prefs.pitaStyle,
             pitaColor = prefs.pitaColor,
+            customBgPath = prefs.customBgPath,
+            customBgOpacity = prefs.customBgOpacity,
+            shakeToTalkEnabled = prefs.shakeToTalkEnabled,
             cloudConfig = prefs.getCloudConfig(),
             linuxConfig = prefs.getLinuxAgentConfig(),
             xiaozhiConfig = prefs.getXiaozhiConfig(),
@@ -420,6 +426,76 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
 
     fun openOnboarding() {
         _uiState.update { it.copy(showOnboarding = true, showSettingsModal = false) }
+    }
+
+    fun refreshXiaozhiConnection() {
+        XiaozhiSessionManager.forceReconnect(getApplication())
+        _uiState.update { it.copy(snackbarMessage = "Menyegarkan koneksi Pita...") }
+    }
+
+    fun toggleShakeToTalk() {
+        val next = !prefs.shakeToTalkEnabled
+        prefs.shakeToTalkEnabled = next
+        _uiState.update {
+            it.copy(
+                shakeToTalkEnabled = next,
+                snackbarMessage = if (next) "Goyang HP untuk bicara Pita aktif." else "Goyang HP dimatikan."
+            )
+        }
+    }
+
+    fun setCustomBackgroundOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0.15f, 0.85f)
+        prefs.customBgOpacity = clamped
+        _uiState.update { it.copy(customBgOpacity = clamped) }
+    }
+
+    fun clearCustomBackground() {
+        val old = prefs.customBgPath
+        if (old.isNotBlank()) {
+            try { File(old).delete() } catch (_: Exception) {}
+        }
+        prefs.customBgPath = ""
+        _uiState.update { it.copy(customBgPath = "", snackbarMessage = "Background kustom dihapus.") }
+    }
+
+    fun setCustomBackgroundFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val resultPath = withContext(Dispatchers.IO) {
+                try {
+                    val mime = ctx.contentResolver.getType(uri).orEmpty().lowercase()
+                    val ext = when {
+                        mime.contains("gif") -> "gif"
+                        mime.contains("webp") -> "webp"
+                        mime.contains("png") -> "png"
+                        else -> "jpg"
+                    }
+                    // Clean up old custom background files
+                    ctx.filesDir.listFiles()?.filter { it.name.startsWith("custom_bg_") }?.forEach {
+                        try { it.delete() } catch (_: Exception) {}
+                    }
+                    val dest = File(ctx.filesDir, "custom_bg_${System.currentTimeMillis()}.$ext")
+                    ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (dest.exists() && dest.length() > 0L) dest.absolutePath else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (resultPath != null) {
+                prefs.customBgPath = resultPath
+                _uiState.update {
+                    it.copy(
+                        customBgPath = resultPath,
+                        snackbarMessage = "Background kustom diterapkan."
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(snackbarMessage = "Gagal memuat gambar/GIF.") }
+            }
+        }
     }
 
     fun saveBulkingProfile(profile: BulkingProfile) {

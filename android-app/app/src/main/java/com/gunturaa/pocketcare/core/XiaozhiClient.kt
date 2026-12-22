@@ -49,8 +49,10 @@ class XiaozhiClient(
     private val onRefreshConfig: (() -> XiaozhiConfig?)? = null
 ) {
     private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
+        .dns(XiaozhiDnsResolver)
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(25, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -83,6 +85,9 @@ class XiaozhiClient(
 
     @Volatile
     private var reconnectFuture: ScheduledFuture<*>? = null
+
+    @Volatile
+    private var helloTimeoutFuture: ScheduledFuture<*>? = null
 
     private val shouldStayConnected = AtomicBoolean(false)
     private val isHelloCompleted = AtomicBoolean(false)
@@ -118,7 +123,12 @@ class XiaozhiClient(
         sendTextOnReady: String? = null
     ) {
         cancelScheduledReconnect()
+        cancelHelloTimeout()
         closeCurrentSocketOnly()
+        try {
+            http.connectionPool.evictAll()
+        } catch (_: Exception) {
+        }
         lastConfig = config
         shouldStayConnected.set(true)
         reconnectAttempt.set(0)
@@ -204,6 +214,32 @@ class XiaozhiClient(
         synchronized(socketLock) {
             webSocket = http.newWebSocket(builder.build(), listener)
         }
+        scheduleHelloTimeout()
+    }
+
+    private fun scheduleHelloTimeout() {
+        cancelHelloTimeout()
+        helloTimeoutFuture = controlExecutor.schedule({
+            val stuckWs = synchronized(socketLock) { webSocket }
+            if (stuckWs != null && !isHelloCompleted.get()) {
+                Log.w(TAG, "Hello handshake timeout (10s) - cancelling stuck socket")
+                try {
+                    http.connectionPool.evictAll()
+                } catch (_: Exception) {
+                }
+                stuckWs.cancel()
+                handleActiveSocketDrop(
+                    ws = stuckWs,
+                    reason = "Waktu sambung habis (cek koneksi / matikan Tailscale DNS)",
+                    httpCode = null
+                )
+            }
+        }, 10, TimeUnit.SECONDS)
+    }
+
+    private fun cancelHelloTimeout() {
+        helloTimeoutFuture?.cancel(false)
+        helloTimeoutFuture = null
     }
 
     private fun handleActiveSocketDrop(ws: WebSocket, reason: String, httpCode: Int?) {
@@ -285,9 +321,14 @@ class XiaozhiClient(
     fun disconnect(silent: Boolean = false) {
         shouldStayConnected.set(false)
         cancelScheduledReconnect()
+        cancelHelloTimeout()
         pendingStartListeningAfterHello = false
         pendingTextAfterHello = null
         closeCurrentSocketOnly()
+        try {
+            http.connectionPool.evictAll()
+        } catch (_: Exception) {
+        }
         if (!silent) {
             onStateChanged(XiaozhiState.DISCONNECTED)
         }
@@ -563,6 +604,7 @@ class XiaozhiClient(
 
             when (type) {
                 "hello" -> {
+                    cancelHelloTimeout()
                     val audio = json.optJSONObject("audio_params")
                     serverSampleRate = audio?.optInt("sample_rate", 24000) ?: 24000
                     serverFrameDurationMs = audio?.optInt("frame_duration", 60) ?: 60

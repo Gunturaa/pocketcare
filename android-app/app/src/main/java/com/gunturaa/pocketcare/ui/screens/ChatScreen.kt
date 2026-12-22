@@ -76,17 +76,21 @@ import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.tr
 
 private val CHAT_QUICK_PROMPTS_ID = listOf(
+    "Briefing pagi",
+    "Cuaca Jogja",
+    "Putar lagu lofi",
+    "Nyalakan senter",
     "Bersihkan storage",
-    "Catat pengeluaran",
-    "Kunci laptop",
-    "Putar lagu lofi"
+    "Kunci laptop"
 )
 
 private val CHAT_QUICK_PROMPTS_EN = listOf(
+    "Morning briefing",
+    "Weather Jogja",
+    "Play lofi music",
+    "Turn on flashlight",
     "Clean storage",
-    "Log expense",
-    "Lock laptop",
-    "Play lofi music"
+    "Lock laptop"
 )
 
 @Composable
@@ -94,6 +98,7 @@ fun ChatScreen(
     state: PocketUiState,
     onQuickTalk: () -> Unit,
     onConnectXiaozhi: () -> Unit,
+    onRefreshConnection: () -> Unit,
     onDisconnectXiaozhi: () -> Unit,
     onToggleAutoListen: () -> Unit,
     onOpenXiaozhiConsole: () -> Unit,
@@ -172,6 +177,17 @@ fun ChatScreen(
                     kind = if (state.autoListenEnabled) StampKind.SUCCESS else StampKind.NEUTRAL,
                     modifier = Modifier.clickable(onClick = onToggleAutoListen)
                 )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, CircleShape)
+                        .clickable(onClick = onRefreshConnection),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("↻", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
                 Box(
                     modifier = Modifier
                         .size(38.dp)
@@ -366,7 +382,28 @@ fun ChatScreen(
             ) {
                 item {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        EditorialEyebrow(text = tr("ASISTEN SUARA", "VOICE ASSISTANT"), withLeadingDash = true)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EditorialEyebrow(text = tr("ASISTEN SUARA", "VOICE ASSISTANT"), withLeadingDash = true)
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(colors.surface)
+                                    .border(1.dp, colors.border, RoundedCornerShape(18.dp))
+                                    .clickable(onClick = onRefreshConnection)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = tr("↻ Refresh Koneksi", "↻ Reconnect"),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = tr("Halo,\naku Pita.", "Hello,\nI'm Pita."),

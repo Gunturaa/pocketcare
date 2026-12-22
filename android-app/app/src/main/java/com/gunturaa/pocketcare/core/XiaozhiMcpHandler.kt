@@ -215,6 +215,132 @@ object XiaozhiMcpHandler {
                 required = emptyList()
             )
         )
+        arr.put(
+            toolDef(
+                name = "toggle_flashlight",
+                description = "Nyalakan atau matikan lampu senter (flashlight) HP Android.",
+                props = JSONObject().apply {
+                    put("on", JSONObject().put("type", "boolean").put("description", "true untuk nyalakan senter, false untuk matikan"))
+                },
+                required = listOf("on")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "open_phone_app_or_whatsapp",
+                description = "Buka aplikasi terpasang di HP Android (Instagram, Gojek, Maps, Chrome, dll) atau buka draft pesan WhatsApp.",
+                props = JSONObject().apply {
+                    put("app", JSONObject().put("type", "string").put("description", "Nama aplikasi yang ingin dibuka"))
+                    put("whatsapp_target", JSONObject().put("type", "string").put("description", "Opsional nomor HP tujuan WhatsApp (misal 08123...)"))
+                    put("message", JSONObject().put("type", "string").put("description", "Opsional isi pesan WhatsApp"))
+                },
+                required = emptyList()
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "hibernate_ram_apps",
+                description = "Tidurkan aplikasi boros RAM di latar belakang HP Android untuk melegakan RAM 3 GB.",
+                props = JSONObject(),
+                required = emptyList()
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "get_weather",
+                description = "Cek cuaca terkini dan peluang hujan hari ini untuk kota tertentu (default Yogyakarta).",
+                props = JSONObject().apply {
+                    put("city", JSONObject().put("type", "string").put("description", "Nama kota, default Yogyakarta"))
+                },
+                required = emptyList()
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "get_wallet_balances",
+                description = "Cek saldo dompet dan bank (BCA, BRI, Mandiri, BNI, SeaBank, Jago, DANA, GoPay, OVO, ShopeePay, Tunai) di PocketCare.",
+                props = JSONObject().apply {
+                    put("account", JSONObject().put("type", "string").put("description", "Opsional nama dompet tertentu, kosongkan untuk semua dompet"))
+                },
+                required = emptyList()
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "transfer_wallet",
+                description = "Transfer atau pindahkan saldo antar dompet/bank di PocketCare (misal dari BCA ke DANA) tanpa dianggap pengeluaran.",
+                props = JSONObject().apply {
+                    put("from_account", JSONObject().put("type", "string").put("description", "Dompet sumber, misal BCA, BRI, DANA"))
+                    put("to_account", JSONObject().put("type", "string").put("description", "Dompet tujuan, misal DANA, GoPay, Tunai"))
+                    put("amount", JSONObject().put("type", "integer").put("description", "Nominal Rupiah"))
+                },
+                required = listOf("from_account", "to_account", "amount")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "log_weight",
+                description = "Catat berat badan terbaru (kg) ke grafik timbang mingguan bulking PocketCare.",
+                props = JSONObject().apply {
+                    put("weight_kg", JSONObject().put("type", "number").put("description", "Berat badan dalam kilogram, misal 53.5"))
+                },
+                required = listOf("weight_kg")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "set_music_sleep_timer",
+                description = "Pasang sleep timer agar musik latar belakang Pita otomatis berhenti setelah N menit (0 untuk matikan timer).",
+                props = JSONObject().apply {
+                    put("minutes", JSONObject().put("type", "integer").put("description", "Durasi menit (misal 15, 30, 45, 60, atau 0 untuk batal)"))
+                },
+                required = listOf("minutes")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "start_focus_pomodoro",
+                description = "Mulai mode fokus Pomodoro: pasang timer fokus (default 25 menit) dan opsional putar musik lofi latar belakang.",
+                props = JSONObject().apply {
+                    put("minutes", JSONObject().put("type", "integer").put("description", "Durasi fokus dalam menit, default 25"))
+                    put("play_lofi", JSONObject().put("type", "boolean").put("description", "Putar musik lofi pelan di latar belakang, default true"))
+                },
+                required = emptyList()
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "manage_notes",
+                description = "Simpan, baca, atau hapus catatan cepat / pengingat tugas (memori pribadi Pita).",
+                props = JSONObject().apply {
+                    put("action", JSONObject().put("type", "string").put("description", "add, list, atau delete"))
+                    put("content", JSONObject().put("type", "string").put("description", "Isi catatan untuk action=add"))
+                    put("query", JSONObject().put("type", "string").put("description", "Kata kunci untuk action=delete"))
+                },
+                required = listOf("action")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "get_daily_briefing",
+                description = "Ambil ringkasan lengkap pagi/malam: cuaca Yogyakarta, total saldo, pengeluaran hari ini, kondisi RAM & storage, kalori bulking, dan catatan aktif.",
+                props = JSONObject().apply {
+                    put("city", JSONObject().put("type", "string").put("description", "Nama kota cuaca, default Yogyakarta"))
+                },
+                required = emptyList()
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "laptop_power_and_display",
+                description = "Atur kecerahan layar laptop Linux Mint (set_brightness 10-100), jadwal mati otomatis (shutdown_timer menit), atau batalkan jadwal mati (cancel_shutdown).",
+                props = JSONObject().apply {
+                    put("action", JSONObject().put("type", "string").put("description", "set_brightness, shutdown_timer, atau cancel_shutdown"))
+                    put("value", JSONObject().put("type", "integer").put("description", "Persentase kecerahan 10-100 atau durasi menit shutdown"))
+                },
+                required = listOf("action")
+            )
+        )
         return arr
     }
 

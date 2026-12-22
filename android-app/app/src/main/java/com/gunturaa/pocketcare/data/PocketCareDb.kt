@@ -49,6 +49,7 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         )
         createMealTable(db)
         createWeightTable(db)
+        createNotesTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -58,6 +59,21 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         if (oldVersion < 3) {
             createWeightTable(db)
         }
+        if (oldVersion < 4) {
+            createNotesTable(db)
+        }
+    }
+
+    private fun createNotesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS pita_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                content TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     private fun createWeightTable(db: SQLiteDatabase) {
@@ -335,8 +351,35 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         return list
     }
 
+    fun insertNote(timestamp: String, content: String): Long {
+        val cv = ContentValues().apply {
+            put("timestamp", timestamp)
+            put("content", content.trim())
+        }
+        return writableDatabase.insert("pita_notes", null, cv)
+    }
+
+    fun listNotes(limit: Int = 20): List<Pair<Long, String>> {
+        val list = mutableListOf<Pair<Long, String>>()
+        readableDatabase.rawQuery(
+            "SELECT id, content FROM pita_notes ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                list += c.getLong(0) to c.getString(1)
+            }
+        }
+        return list
+    }
+
+    fun deleteNoteByQuery(query: String): Int {
+        val q = query.trim()
+        if (q.isBlank()) return 0
+        return writableDatabase.delete("pita_notes", "LOWER(content) LIKE ?", arrayOf("%${q.lowercase()}%"))
+    }
+
     companion object {
         private const val DB_NAME = "pocketcare.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
     }
 }
