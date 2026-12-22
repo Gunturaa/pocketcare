@@ -37,7 +37,7 @@ import java.util.UUID
 
 data class PocketUiState(
     val selectedTab: AppTab = AppTab.HOME,
-    val isDarkTheme: Boolean = true,
+    val isDarkTheme: Boolean = false,
     val telemetry: DeviceTelemetry? = null,
     val permissions: PermissionStatus = PermissionStatus(false, false, false, false, false),
     val cloudConfig: CloudConfig = CloudConfig("", "", "Android"),

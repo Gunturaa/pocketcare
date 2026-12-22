@@ -7,7 +7,7 @@ class PocketCarePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("pocketcare_prefs", Context.MODE_PRIVATE)
 
     var isDarkTheme: Boolean
-        get() = prefs.getBoolean(KEY_DARK_THEME, true)
+        get() = prefs.getBoolean(KEY_DARK_THEME, false)
         set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
 
     fun getCloudConfig(): CloudConfig = CloudConfig(

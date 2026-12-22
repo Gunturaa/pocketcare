@@ -1,6 +1,8 @@
 package com.gunturaa.pocketcare.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,7 +34,9 @@ import com.gunturaa.pocketcare.data.CloudConfig
 import com.gunturaa.pocketcare.ui.PocketUiState
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
+import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
+import com.gunturaa.pocketcare.ui.components.brutalShadow
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
 @Composable
@@ -56,102 +60,115 @@ fun SettingsModal(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = colors.surface
+                .padding(16.dp)
+                .padding(end = 5.dp, bottom = 5.dp)
+                .brutalShadow(color = colors.shadow, offsetX = 5.dp, offsetY = 5.dp, cornerRadius = 4.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(4.dp),
+                color = colors.surface,
+                border = BorderStroke(2.5.dp, colors.border)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Pengaturan Cloud & Izin",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary
-                    )
-                    TextButton(onClick = onDismiss) {
-                        Text("Tutup", color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "CLOUD & IZIN SISTEM",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Black,
+                            color = colors.textPrimary
+                        )
+                        TextButton(onClick = onDismiss) {
+                            Text("TUTUP", color = colors.textPrimary, fontWeight = FontWeight.Black)
+                        }
                     }
-                }
 
-                Text(
-                    text = "Koneksi Google Apps Script",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.accent
-                )
-                OutlinedTextField(
-                    value = gasUrl,
-                    onValueChange = { gasUrl = it },
-                    label = { Text("Web App URL (script.google.com)") },
-                    placeholder = { Text("https://script.google.com/macros/s/.../exec") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = apiToken,
-                    onValueChange = { apiToken = it },
-                    label = { Text("API Token (dari setupProject)") },
-                    placeholder = { Text("Tempel token unik dari Execution Log") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = deviceName,
-                    onValueChange = { deviceName = it },
-                    label = { Text("Nama Perangkat") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    HorizontalDivider(color = colors.border, thickness = 2.dp)
 
-                if (state.cloudTestMessage != null) {
                     Text(
-                        text = state.cloudTestMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.cloudTestOk == true) colors.success else colors.danger
+                        text = "KONEKSI GOOGLE APPS SCRIPT",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = colors.accentText
                     )
+                    OutlinedTextField(
+                        value = gasUrl,
+                        onValueChange = { gasUrl = it },
+                        label = { Text("Web App URL (script.google.com)") },
+                        placeholder = { Text("https://script.google.com/macros/s/.../exec") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = apiToken,
+                        onValueChange = { apiToken = it },
+                        label = { Text("API Token (dari setupProject)") },
+                        placeholder = { Text("Tempel token unik dari Execution Log") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = deviceName,
+                        onValueChange = { deviceName = it },
+                        label = { Text("Nama Perangkat") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (state.cloudTestMessage != null) {
+                        Text(
+                            text = state.cloudTestMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (state.cloudTestOk == true) colors.success else colors.danger
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SecondaryActionButton(
+                            text = if (state.isTestingCloud) "MENGUJI..." else "TES KONEKSI",
+                            onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
+                            enabled = !state.isTestingCloud,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PrimaryActionButton(
+                            text = "SIMPAN",
+                            onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    HorizontalDivider(color = colors.border, thickness = 2.dp)
+                    Spacer(Modifier.height(4.dp))
+
+                    Text(
+                        text = "CHECKLIST IZIN ANDROID",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = colors.accentText
+                    )
+                    PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
+                    PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
+                    PermissionRow("Akses Notifikasi (Finance & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
+                    PermissionRow("Aksesibilitas (Auto-Hibernate)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
+                    PermissionRow("Tampilkan Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SecondaryActionButton(
-                        text = if (state.isTestingCloud) "Menguji..." else "Tes Koneksi",
-                        onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
-                        enabled = !state.isTestingCloud,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PrimaryActionButton(
-                        text = "Simpan",
-                        onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(4.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(4.dp))
-
-                Text(
-                    text = "Checklist Izin Sistem Android",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.accent
-                )
-                PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
-                PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
-                PermissionRow("Akses Notifikasi (Finance & Anti-Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
-                PermissionRow("Aksesibilitas (Auto-Hibernate Opsional)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
-                PermissionRow("Tampilkan Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
             }
         }
     }
@@ -170,10 +187,10 @@ private fun PermissionRow(label: String, granted: Boolean, onOpen: () -> Unit) {
         }
         Spacer(Modifier.width(8.dp))
         if (granted) {
-            StatusTag(label = "Aktif", tone = colors.success)
+            StatusTag(label = "Aktif", kind = StampKind.SUCCESS)
         } else {
             TextButton(onClick = onOpen) {
-                Text("Aktifkan", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                Text("AKTIFKAN", color = colors.accentText, fontWeight = FontWeight.Black)
             }
         }
     }

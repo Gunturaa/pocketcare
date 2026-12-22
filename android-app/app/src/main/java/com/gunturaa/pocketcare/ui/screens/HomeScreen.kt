@@ -28,6 +28,7 @@ import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
 import com.gunturaa.pocketcare.ui.components.SectionHeader
+import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StateNoticeCard
 import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
@@ -46,7 +47,7 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -57,93 +58,103 @@ fun HomeScreen(
                     isLoading = true
                 )
             } else {
-                PocketCard(radius = 18.dp, padding = 18.dp) {
+                PocketCard(
+                    radius = 4.dp,
+                    padding = 16.dp,
+                    backgroundColor = colors.heroBg,
+                    shadowOffset = 5.dp,
+                    shadowColor = if (colors.isDark) colors.accent else colors.shadow
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Kondisi Perangkat",
+                                text = "KONDISI PERANGKAT",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black,
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "Baterai ${tel.batteryPercent}% | ${if (tel.isWifiConnected) "Wi-Fi aktif" else "Data seluler / Offline"}",
+                                text = "Baterai ${tel.batteryPercent}% | ${if (tel.isWifiConnected) "Wi-Fi aktif" else "Seluler / Offline"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         StatusTag(
                             label = if (tel.isLowMemory) "RAM Padat" else "Stabil",
-                            tone = if (tel.isLowMemory) colors.danger else colors.success
+                            kind = if (tel.isLowMemory) StampKind.DANGER else StampKind.SUCCESS
                         )
                     }
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider(color = colors.border, thickness = 2.dp)
+                    Spacer(Modifier.height(14.dp))
 
-                    // Storage instrument
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Text(
-                            text = "Penyimpanan Internal",
+                            text = "PENYIMPANAN INTERNAL",
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.textSecondary
+                            fontWeight = FontWeight.Black,
+                            color = colors.textPrimary
                         )
                         MonoValueText(
                             text = "${ByteFormatter.formatBytes(tel.storageAvailBytes)} bebas",
                             fontSizeSp = 15,
-                            color = colors.textPrimary
+                            color = colors.accentText
                         )
                     }
                     Spacer(Modifier.height(6.dp))
-                    InstrumentBar(fraction = tel.storageUsedFraction, barHeight = 9.dp)
+                    InstrumentBar(fraction = tel.storageUsedFraction, barHeight = 14.dp)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Terpakai ${ByteFormatter.formatBytes(tel.storageUsedBytes)} dari ${ByteFormatter.formatBytes(tel.storageTotalBytes)}",
+                        text = "Terpakai ${ByteFormatter.formatBytes(tel.storageUsedBytes)} / ${ByteFormatter.formatBytes(tel.storageTotalBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Text(
+                            text = "MEMORI RAM",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Black,
+                            color = colors.textPrimary
+                        )
+                        MonoValueText(
+                            text = "${ByteFormatter.formatBytes(tel.ramAvailBytes)} bebas",
+                            fontSizeSp = 15,
+                            color = colors.accentText
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    InstrumentBar(fraction = tel.ramUsedFraction, barHeight = 14.dp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Terpakai ${ByteFormatter.formatBytes(tel.ramUsedBytes)} / ${ByteFormatter.formatBytes(tel.ramTotalBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
 
                     Spacer(Modifier.height(16.dp))
-
-                    // RAM instrument
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Text(
-                            text = "Memori RAM",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textSecondary
-                        )
-                        MonoValueText(
-                            text = "${ByteFormatter.formatBytes(tel.ramAvailBytes)} bebas",
-                            fontSizeSp = 15,
-                            color = colors.textPrimary
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    InstrumentBar(fraction = tel.ramUsedFraction, barHeight = 9.dp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Terpakai ${ByteFormatter.formatBytes(tel.ramUsedBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-
-                    Spacer(Modifier.height(18.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         PrimaryActionButton(
-                            text = "Pindai Memori",
+                            text = "PINDAI MEMORI",
                             onClick = {
                                 onOpenTab(AppTab.STORAGE)
                                 onStartScan()
@@ -151,7 +162,7 @@ fun HomeScreen(
                             modifier = Modifier.weight(1.3f)
                         )
                         SecondaryActionButton(
-                            text = "Muat Ulang",
+                            text = "MUAT ULANG",
                             onClick = onRefreshTelemetry,
                             modifier = Modifier.weight(1f)
                         )
@@ -160,9 +171,8 @@ fun HomeScreen(
             }
         }
 
-        // Cloud GAS sync strip
         item {
-            PocketCard(radius = 16.dp, padding = 16.dp) {
+            PocketCard(radius = 4.dp, padding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -170,16 +180,17 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Google Apps Script Cloud",
+                            text = "GOOGLE APPS SCRIPT CLOUD",
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black,
                             color = colors.textPrimary
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = if (state.cloudConfig.isConfigured) {
-                                "Antrean sinkron: ${state.pendingSyncCount} item | Total ruang dihemat: ${ByteFormatter.formatBytes(state.freedBytesTotal)}"
+                                "Antrean sinkron: ${state.pendingSyncCount} item | Ruang dihemat: ${ByteFormatter.formatBytes(state.freedBytesTotal)}"
                             } else {
-                                "Belum terhubung. Masukkan Web App URL dan API Token untuk backup Drive dan Sheets."
+                                "Belum terhubung. Masukkan Web App URL & API Token untuk backup Drive & Sheets."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
@@ -188,7 +199,7 @@ fun HomeScreen(
                     Spacer(Modifier.width(10.dp))
                     StatusTag(
                         label = if (state.cloudConfig.isConfigured) "Siap" else "Belum",
-                        tone = if (state.cloudConfig.isConfigured) colors.success else colors.warning
+                        kind = if (state.cloudConfig.isConfigured) StampKind.SUCCESS else StampKind.WARNING
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -198,31 +209,30 @@ fun HomeScreen(
                 ) {
                     if (state.cloudConfig.isConfigured) {
                         SecondaryActionButton(
-                            text = if (state.isSyncingCloud) "Menyinkronkan..." else "Sinkron Sekarang",
+                            text = if (state.isSyncingCloud) "MENYINKRONKAN..." else "SINKRON CLOUD",
                             onClick = onSyncNow,
                             enabled = !state.isSyncingCloud,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1.2f)
                         )
                     } else {
                         SecondaryActionButton(
-                            text = "Atur Koneksi Cloud",
+                            text = "ATUR CLOUD",
                             onClick = onOpenSettings,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1.2f)
                         )
                     }
                     SecondaryActionButton(
-                        text = "Cek RAM",
+                        text = "CEK RAM",
                         onClick = { onOpenTab(AppTab.RAM) },
-                        modifier = Modifier.weight(0.75f)
+                        modifier = Modifier.weight(0.8f)
                     )
                 }
             }
         }
 
-        // Activity log header
         item {
             SectionHeader(
-                title = "Aktivitas Terbaru",
+                title = "AKTIVITAS TERBARU",
                 subtitle = "Catatan aksi nyata dari perangkat dan sinkronisasi cloud",
                 trailing = "${state.activityLogs.size} log"
             )
@@ -233,16 +243,17 @@ fun HomeScreen(
                 StateNoticeCard(
                     title = "Belum ada riwayat aktivitas",
                     description = "Jalankan pemindaian memori, catat transaksi, atau aktifkan izin notifikasi agar aktivitas otomatis mulai tercatat di sini.",
-                    actionLabel = "Buka Pengaturan Izin",
+                    actionLabel = "BUKA PENGATURAN IZIN",
                     onAction = onOpenSettings
                 )
             }
         } else {
             item {
-                PocketCard(radius = 16.dp, padding = 14.dp) {
-                    state.activityLogs.take(10).forEachIndexed { idx, entry ->
+                PocketCard(radius = 4.dp, padding = 14.dp) {
+                    val itemsToShow = state.activityLogs.take(10)
+                    itemsToShow.forEachIndexed { idx, entry ->
                         if (idx > 0) {
-                            HorizontalDivider(color = colors.border, thickness = 1.dp)
+                            HorizontalDivider(color = colors.border, thickness = 1.5.dp)
                             Spacer(Modifier.height(10.dp))
                         }
                         Row(
@@ -270,7 +281,7 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
-                        if (idx < state.activityLogs.take(10).lastIndex) {
+                        if (idx < itemsToShow.lastIndex) {
                             Spacer(Modifier.height(10.dp))
                         }
                     }

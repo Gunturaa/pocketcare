@@ -1,48 +1,43 @@
-# PocketCare Design Direction
+# PocketCare Design Direction (v1.1 Neo-Brutalism)
 
 ## Identity
 - **Product**: PocketCare (Personal Automation & 3GB/32GB Storage/RAM Companion)
-- **Visual Language**: Obsidian & Warm Sand (precision instrument utility, calm dark default with full Light Alabaster toggle)
-- **Logo / Icon**: Minimalist geometric monogram `PC` inside a chamfered obsidian square with a warm sand frame (`ic_launcher_foreground.xml`).
-- **Dials**: `ENERGY 2 / RHYTHM 2 / MOTION 1`
-  - `ENERGY 2`: Confident high-contrast hierarchy with a single warm sand focal accent, never noisy neon.
-  - `RHYTHM 2`: Distinct compositions per screen (hero telemetry meter on Home, categorized storage breakdown on Storage, live memory rail + app list on RAM, modular switches + activity log on Auto).
-  - `MOTION 1`: Snappy, lightweight state transitions only (no continuous loops or heavy animations, preserving battery and RAM on 3GB/32GB devices).
+- **Visual Language**: Neo-Brutalism (stark Warm Cream paper default `#FAF6ED`, pitch-black `2dp` structural borders, hard `4dp` zero-blur offset block shadows, crisp `4dp` corners, Acid Yellow `#FFD23F` primary accent, plus a full Dark Neo-Brutalism toggle).
+- **Logo / Icon**: Neo-Brutalist `PC` monogram block in Acid Yellow `#FFD23F` with thick `#111111` border and hard offset shadow (`ic_launcher_foreground.xml`).
+- **Dials**: `ENERGY 3 / RHYTHM 3 / MOTION 1`
+  - `ENERGY 3`: Unapologetic Neo-Brutalist contrast with chunky ink borders, hard offset shadows, and bold yellow action blocks.
+  - `RHYTHM 3`: Distinct block compositions across every screen (yellow-accented hero telemetry panel on Home, segmented storage categories + sticky action bar on Storage, chunky RAM block gauge + app cards on RAM, bold toggle rows + receipt-style transaction cards on Auto).
+  - `MOTION 1`: Snappy gauge bar updates only, zero continuous loops or heavy blur effects, keeping 3GB RAM devices responsive.
 
-## Color Palette (2 Core Neutrals + 1 Accent + Semantic States)
-### Dark Mode (Obsidian, Default)
-- **Background**: `#0D0F12` (Deep Obsidian, reduces glare and saves OLED power)
-- **Surface**: `#161A20` (Elevated charcoal card surface)
-- **Surface Variant**: `#1E242D` (Interactive containers, chips, input fields)
-- **Border / Hairline**: `#2A313D` (Crisp 1dp structural divider instead of heavy drop shadows)
-- **Primary Text**: `#F3F1EC` (Warm off-white, contrast > 14:1 on `#0D0F12`)
-- **Secondary Text**: `#9EA6B2` (Muted slate, contrast > 6.5:1 on `#161A20`)
-- **Accent (Warm Sand Gold)**: `#D6A860` (Primary CTA, active indicator, focal highlight; text on accent uses `#111317` for > 8:1 contrast)
-- **Semantic**: Success `#4ADE80` / `#22A06B`, Warning `#E9A23B`, Danger `#E56B6F`
+## Color Palette (2 Core Neutrals + 1 Primary Accent + Semantic Stamps)
+### Light Neo-Brutalism (Default)
+- **Background**: `#FAF6ED` (Warm Paper Cream)
+- **Surface**: `#FFFFFF` (Stark White block)
+- **Surface Variant**: `#EFE7D3` (Warm Kraft inset)
+- **Border & Hard Shadow**: `#111111` (Pitch Ink)
+- **Primary Text**: `#111111` (Contrast 17.4:1 on `#FAF6ED`)
+- **Secondary Text**: `#3F3D38` (Contrast 10.6:1 on `#FFFFFF`)
+- **Primary Accent (Acid Yellow)**: `#FFD23F` (Text on accent `#111111`, contrast 13.5:1)
+- **Accent Text (Cobalt Ink)**: `#1446A0` (Contrast 8.7:1 on `#FFFFFF`)
+- **Semantic Stamps (Black ink `#111111` on solid fill with `1.5dp` ink border)**:
+  - Success fill `#7BF1A8` (14.2:1) / text `#0E5A2F` (8.3:1)
+  - Warning fill `#FFD23F` (13.5:1) / text `#7A4B00` (7.2:1)
+  - Danger fill `#FF6B6B` (6.9:1) / text `#B01E26` (6.4:1)
 
-### Light Mode (Warm Alabaster, Toggleable)
-- **Background**: `#F6F4EF` (Warm Alabaster paper tone, avoids sterile pure white)
-- **Surface**: `#FFFFFF` (Clean card plane)
-- **Surface Variant**: `#ECE8DF` (Subtle inset controls)
-- **Border / Hairline**: `#DCD6CA` (Crisp structural edge)
-- **Primary Text**: `#16181D` (Deep ink, contrast > 15:1)
-- **Secondary Text**: `#555C68` (Slate ink, contrast > 6.2:1)
-- **Accent (Deep Warm Amber)**: `#7D5317` (WCAG AA compliant on light surfaces and tinted tags, contrast > 5.7:1; text on accent `#FFFFFF`)
-- **Semantic**: Success `#16653D`, Warning `#8A5208`, Danger `#A62C33`
-
-## Typography & Radius Decisions
-- **Typography**: System `SansSerif` (Roboto on Android) paired with `FontFamily.Monospace` strictly for live telemetry numbers (MB/GB, Rupiah figures, timestamps) so figures align cleanly during updates without loading heavy custom font assets (keeping APK under 6 MB).
-- **Border Radius Hierarchy**:
-  - Primary containers & hero cards: `18.dp`
-  - Secondary list rows & inputs: `12.dp`
-  - Primary action buttons: `12.dp` (deliberately structured, not uniform pills)
-  - Status badges / tags: `6.dp`
-- **Elevation**: Flat hairline borders (`1.dp`) instead of soft floating shadows, keeping GPU overdraw minimal on entry-level GPUs.
-- **Touch Targets**: All interactive buttons, switches, and navigation items enforce a minimum `48.dp` touch target (exceeding 44px WCAG/Android accessibility guidelines).
+### Dark Neo-Brutalism (Toggleable)
+- **Background**: `#141417` (Deep Matte Ink)
+- **Surface**: `#1F1F24` (Elevated Charcoal Block)
+- **Surface Variant**: `#2B2B32` (Inset Dark Block)
+- **Border**: `#F5F2EB` (Stark Chalk Ink `2dp`)
+- **Hard Shadow**: `#000000` (Deep solid offset block; hero uses `#FFD23F` accent offset)
+- **Primary Text**: `#F5F2EB` (Contrast > 15:1)
+- **Secondary Text**: `#C4C0B6` (Contrast > 9:1)
+- **Primary Accent**: `#FFD23F` (Text on accent `#111111`, contrast 13.5:1; accent text on dark `#FFD23F`, contrast 11.7:1)
+- **Semantic Text on Dark**: Success `#7BF1A8`, Warning `#FFD23F`, Danger `#FF7A7A`
 
 ## Design Decisions (R-31 One-Line Reasons)
-- **Why Obsidian & Warm Sand**: Gives a refined hardware-instrument character distinct from generic blue-purple utilities while staying legible in both dark and light themes.
-- **Why tabular monospace for numbers only**: Keeps live RAM, storage, and Rupiah values aligned when updating without making headings look like a fake terminal.
-- **Why 1dp hairlines instead of shadows**: Establishes clear visual grouping while eliminating shadow blur overdraw on 3GB RAM devices.
-- **Why 4 bottom destinations (`Home`, `Storage`, `RAM`, `Auto`)**: Maps 1:1 to the four daily workflows without hiding primary features inside a hamburger drawer.
-- **Why real empty/loading/error states**: Every screen reads live device telemetry or SQLite records and never displays invented statistics.
+- **Why Neo-Brutalism with zero blur shadows**: Delivers unmistakable bold visual character requested by the user while using zero GPU blur passes on 3GB/32GB hardware.
+- **Why Light Cream default + Dark toggle**: Neo-Brutalism reads sharpest on warm paper with black ink borders, while keeping a full high-contrast Dark toggle for night use.
+- **Why solid-fill semantic stamps with `#111111` text**: Matches Neo-Brutalist print aesthetics and guarantees > 6.9:1 WCAG AA contrast in both Light and Dark modes.
+- **Why `4.dp` corners and `2.dp` borders**: Replaces generic soft rounded cards with structured, poster-like geometry.
+- **Why tabular monospace for numbers only**: Aligns live MB/GB and Rupiah telemetry figures cleanly inside chunky gauge cards.

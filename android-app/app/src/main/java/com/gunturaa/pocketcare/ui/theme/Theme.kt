@@ -23,83 +23,105 @@ data class PocketColors(
     val surface: Color,
     val surfaceVariant: Color,
     val border: Color,
+    val shadow: Color,
+    val heroBg: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val accent: Color,
     val onAccent: Color,
+    val accentText: Color,
     val success: Color,
     val warning: Color,
     val danger: Color,
+    val successBg: Color,
+    val warningBg: Color,
+    val dangerBg: Color,
+    val inkOnStamp: Color,
     val isDark: Boolean
 )
 
-val ObsidianDarkColors = PocketColors(
-    bg = Color(0xFF0D0F12),
-    surface = Color(0xFF161A20),
-    surfaceVariant = Color(0xFF1E242D),
-    border = Color(0xFF2A313D),
-    textPrimary = Color(0xFFF3F1EC),
-    textSecondary = Color(0xFF9EA6B2),
-    accent = Color(0xFFD6A860),
-    onAccent = Color(0xFF111317),
-    success = Color(0xFF34C77B),
-    warning = Color(0xFFE9A23B),
-    danger = Color(0xFFE56B6F),
-    isDark = true
-)
-
-val AlabasterLightColors = PocketColors(
-    bg = Color(0xFFF6F4EF),
+val BrutalLightColors = PocketColors(
+    bg = Color(0xFFFAF6ED),
     surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFECE8DF),
-    border = Color(0xFFDCD6CA),
-    textPrimary = Color(0xFF16181D),
-    textSecondary = Color(0xFF555C68),
-    accent = Color(0xFF7D5317),
-    onAccent = Color(0xFFFFFFFF),
-    success = Color(0xFF16653D),
-    warning = Color(0xFF8A5208),
-    danger = Color(0xFFA62C33),
+    surfaceVariant = Color(0xFFEFE7D3),
+    border = Color(0xFF111111),
+    shadow = Color(0xFF111111),
+    heroBg = Color(0xFFFFF4CC),
+    textPrimary = Color(0xFF111111),
+    textSecondary = Color(0xFF3F3D38),
+    accent = Color(0xFFFFD23F),
+    onAccent = Color(0xFF111111),
+    accentText = Color(0xFF1446A0),
+    success = Color(0xFF0E5A2F),
+    warning = Color(0xFF7A4B00),
+    danger = Color(0xFFB01E26),
+    successBg = Color(0xFF7BF1A8),
+    warningBg = Color(0xFFFFD23F),
+    dangerBg = Color(0xFFFF6B6B),
+    inkOnStamp = Color(0xFF111111),
     isDark = false
 )
 
-val LocalPocketColors = staticCompositionLocalOf { ObsidianDarkColors }
+val BrutalDarkColors = PocketColors(
+    bg = Color(0xFF141417),
+    surface = Color(0xFF1F1F24),
+    surfaceVariant = Color(0xFF2B2B32),
+    border = Color(0xFFF5F2EB),
+    shadow = Color(0xFF000000),
+    heroBg = Color(0xFF25242B),
+    textPrimary = Color(0xFFF5F2EB),
+    textSecondary = Color(0xFFC4C0B6),
+    accent = Color(0xFFFFD23F),
+    onAccent = Color(0xFF111111),
+    accentText = Color(0xFFFFD23F),
+    success = Color(0xFF7BF1A8),
+    warning = Color(0xFFFFD23F),
+    danger = Color(0xFFFF7A7A),
+    successBg = Color(0xFF7BF1A8),
+    warningBg = Color(0xFFFFD23F),
+    dangerBg = Color(0xFFFF6B6B),
+    inkOnStamp = Color(0xFF111111),
+    isDark = true
+)
+
+val LocalPocketColors = staticCompositionLocalOf { BrutalLightColors }
 
 private val PocketTypography = Typography(
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Black,
         fontSize = 22.sp,
         lineHeight = 28.sp,
-        letterSpacing = (-0.3).sp
+        letterSpacing = (-0.4).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 16.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 17.sp
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Bold,
         fontSize = 12.sp,
         lineHeight = 16.sp
     )
@@ -110,7 +132,7 @@ fun PocketCareTheme(
     darkTheme: Boolean,
     content: @Composable () -> Unit
 ) {
-    val palette = if (darkTheme) ObsidianDarkColors else AlabasterLightColors
+    val palette = if (darkTheme) BrutalDarkColors else BrutalLightColors
     val materialColors = if (darkTheme) {
         darkColorScheme(
             primary = palette.accent,

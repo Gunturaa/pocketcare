@@ -10,8 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +48,7 @@ import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
 import com.gunturaa.pocketcare.ui.components.MonogramBadge
 import com.gunturaa.pocketcare.ui.components.TabGlyph
+import com.gunturaa.pocketcare.ui.components.brutalShadow
 import com.gunturaa.pocketcare.ui.screens.AutoScreen
 import com.gunturaa.pocketcare.ui.screens.HomeScreen
 import com.gunturaa.pocketcare.ui.screens.RamScreen
@@ -238,8 +238,9 @@ private fun PocketTopBar(
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "PocketCare",
+                        text = "POCKETCARE",
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
                         color = colors.textPrimary
                     )
                     Text(
@@ -250,49 +251,54 @@ private fun PocketTopBar(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeaderPillAction(
-                    label = if (isDark) "Terang" else "Gelap",
+                HeaderBrutalAction(
+                    label = if (isDark) "TERANG" else "GELAP",
                     contentDesc = "Ubah tema aplikasi",
+                    highlight = false,
                     onClick = onToggleTheme
                 )
-                HeaderPillAction(
-                    label = "Cloud",
+                HeaderBrutalAction(
+                    label = "CLOUD",
                     contentDesc = "Buka pengaturan cloud dan izin",
+                    highlight = true,
                     onClick = onOpenSettings
                 )
             }
         }
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
+        HorizontalDivider(color = colors.border, thickness = 2.5.dp)
     }
 }
 
 @Composable
-private fun HeaderPillAction(
+private fun HeaderBrutalAction(
     label: String,
     contentDesc: String,
+    highlight: Boolean,
     onClick: () -> Unit
 ) {
     val colors = LocalPocketColors.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.border),
+    val bg = if (highlight) colors.accent else colors.surface
+    val fg = if (highlight) colors.onAccent else colors.textPrimary
+
+    Box(
         modifier = Modifier
+            .padding(end = 2.dp, bottom = 2.dp)
+            .brutalShadow(color = colors.shadow, offsetX = 2.dp, offsetY = 2.dp, cornerRadius = 4.dp)
             .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .border(2.dp, colors.border, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
             .semantics { contentDescription = contentDesc }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = colors.textPrimary
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Black,
+            color = fg
+        )
     }
 }
 
@@ -302,39 +308,51 @@ private fun PocketBottomBar(
     onSelect: (AppTab) -> Unit
 ) {
     val colors = LocalPocketColors.current
-    Surface(
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.border)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surface)
     ) {
+        HorizontalDivider(color = colors.border, thickness = 2.5.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             for (tab in AppTab.entries) {
                 val active = tab == selected
-                val tint = if (active) colors.accent else colors.textSecondary
-                val activeFillAlpha = if (colors.isDark) 0.14f else 0.10f
-                Column(
+                val bg = if (active) colors.accent else colors.surface
+                val fg = if (active) colors.onAccent else colors.textPrimary
+                Box(
                     modifier = Modifier
                         .weight(1f)
+                        .padding(end = if (active) 2.dp else 0.dp, bottom = if (active) 2.dp else 0.dp)
+                        .then(
+                            if (active) {
+                                Modifier.brutalShadow(color = colors.shadow, offsetX = 2.dp, offsetY = 2.dp, cornerRadius = 4.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (active) colors.accent.copy(alpha = activeFillAlpha) else colors.surface)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(bg)
+                        .border(if (active) 2.dp else 1.dp, if (active) colors.border else colors.border.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
                         .clickable { onSelect(tab) }
                         .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    contentAlignment = Alignment.Center
                 ) {
-                    TabGlyph(tab = tab, color = tint)
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = tint
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        TabGlyph(tab = tab, color = fg)
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.Black else FontWeight.Bold,
+                            color = fg
+                        )
+                    }
                 }
             }
         }

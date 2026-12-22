@@ -1,7 +1,10 @@
 package com.gunturaa.pocketcare.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,7 +23,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -32,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,8 +47,10 @@ import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
 import com.gunturaa.pocketcare.ui.components.SectionHeader
+import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StateNoticeCard
 import com.gunturaa.pocketcare.ui.components.StatusTag
+import com.gunturaa.pocketcare.ui.components.brutalShadow
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
 @Composable
@@ -65,50 +70,49 @@ fun AutoScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Notification listener permission prompt if needed
         if (!state.permissions.notificationListener) {
             item {
                 StateNoticeCard(
                     title = "Izin Akses Notifikasi Belum Aktif",
                     description = "Aktifkan Notification Access agar Auto-Finance (QRIS/e-wallet/m-banking) dan Penjaga Phishing .apk berjalan otomatis di background.",
-                    actionLabel = "Buka Akses Notifikasi",
+                    actionLabel = "BUKA AKSES NOTIFIKASI",
                     onAction = onOpenNotificationAccess
                 )
             }
         }
 
-        // Modular toggles
         item {
-            PocketCard(radius = 18.dp, padding = 16.dp) {
+            PocketCard(radius = 4.dp, padding = 16.dp) {
                 SectionHeader(
-                    title = "Modul Otomatisasi",
+                    title = "MODUL OTOMATISASI",
                     subtitle = "Aktifkan hanya modul yang dibutuhkan agar RAM 3GB tetap lega"
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = colors.border, thickness = 2.dp)
                 ModuleSwitchRow(
                     title = "Auto-Finance Notifikasi",
                     subtitle = "Tangkap transaksi GoPay, DANA, OVO, BCA, BRI, Mandiri, ShopeePay",
                     checked = settings.financeListenerEnabled,
                     onCheckedChange = { onUpdateSettings(settings.copy(financeListenerEnabled = it)) }
                 )
-                HorizontalDivider(color = colors.border, thickness = 1.dp)
+                HorizontalDivider(color = colors.border, thickness = 1.5.dp)
                 ModuleSwitchRow(
                     title = "Penjaga Phishing & File .apk",
-                    subtitle = "Peringatan instan jika chat WA/SMS membawa .apk atau tautan modus penipuan",
+                    subtitle = "Peringatan instan jika chat WA/SMS membawa .apk atau tautan penipuan",
                     checked = settings.phishingGuardEnabled,
                     onCheckedChange = { onUpdateSettings(settings.copy(phishingGuardEnabled = it)) }
                 )
-                HorizontalDivider(color = colors.border, thickness = 1.dp)
+                HorizontalDivider(color = colors.border, thickness = 1.5.dp)
                 ModuleSwitchRow(
                     title = "Peringatan RAM Menipis",
                     subtitle = "Kirim pengingat bila RAM bebas turun di bawah ${settings.lowRamThresholdMb} MB",
                     checked = settings.lowRamAlertEnabled,
                     onCheckedChange = { onUpdateSettings(settings.copy(lowRamAlertEnabled = it)) }
                 )
-                HorizontalDivider(color = colors.border, thickness = 1.dp)
+                HorizontalDivider(color = colors.border, thickness = 1.5.dp)
                 ModuleSwitchRow(
                     title = "Sinkron Cloud Khusus Wi-Fi",
                     subtitle = "Tunda sinkronisasi Google Sheets saat memakai kuota seluler",
@@ -118,17 +122,21 @@ fun AutoScreen(
             }
         }
 
-        // Auto-Finance summary & manual input
         item {
             SectionHeader(
-                title = "Catatan Keuangan Otomatis",
+                title = "KEUANGAN OTOMATIS",
                 subtitle = "Tersimpan offline di SQLite lalu sinkron ke Google Sheets",
                 trailing = "${state.financeEntries.size} entri"
             )
         }
 
         item {
-            PocketCard(radius = 16.dp, padding = 16.dp) {
+            PocketCard(
+                radius = 4.dp,
+                padding = 16.dp,
+                backgroundColor = colors.heroBg,
+                shadowOffset = 4.dp
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -148,12 +156,12 @@ fun AutoScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     PrimaryActionButton(
-                        text = "Catat Tunai / Manual",
+                        text = "CATAT MANUAL",
                         onClick = onOpenAddFinance,
                         modifier = Modifier.weight(1.2f)
                     )
                     SecondaryActionButton(
-                        text = if (state.isSyncingCloud) "Sinkron..." else "Sinkron Sheets",
+                        text = if (state.isSyncingCloud) "SINKRON..." else "SINKRON SHEETS",
                         onClick = onSyncNow,
                         enabled = !state.isSyncingCloud,
                         modifier = Modifier.weight(1f)
@@ -166,19 +174,19 @@ fun AutoScreen(
             item {
                 StateNoticeCard(
                     title = "Belum ada transaksi tercatat",
-                    description = "Saat notifikasi transaksi e-wallet/m-banking masuk, data akan muncul otomatis di sini. Kamu juga bisa menekan Catat Tunai / Manual."
+                    description = "Saat notifikasi transaksi e-wallet/m-banking masuk, data otomatis muncul di sini. Kamu juga bisa menekan CATAT MANUAL."
                 )
             }
         } else {
             items(state.financeEntries.take(15), key = { it.id }) { item ->
-                PocketCard(radius = 12.dp, padding = 12.dp) {
+                PocketCard(radius = 4.dp, padding = 12.dp, shadowOffset = 3.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(item.merchant, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                            Text(item.merchant, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = colors.textPrimary)
                             Text(
                                 "${item.sourceApp} | ${item.category} | ${ByteFormatter.formatShortTime(item.timestamp)}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -191,13 +199,13 @@ fun AutoScreen(
                             Text(
                                 text = "$prefix${ByteFormatter.formatRupiah(item.amount)}",
                                 fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Black,
                                 color = if (item.direction == "IN") colors.success else colors.textPrimary
                             )
-                            Text(
-                                text = if (item.synced) "Cloud" else "Antre",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (item.synced) colors.success else colors.warning
+                            Spacer(Modifier.height(3.dp))
+                            StatusTag(
+                                label = if (item.synced) "Cloud" else "Antre",
+                                kind = if (item.synced) StampKind.SUCCESS else StampKind.WARNING
                             )
                         }
                     }
@@ -205,10 +213,9 @@ fun AutoScreen(
             }
         }
 
-        // Security alerts section
         item {
             SectionHeader(
-                title = "Log Penjaga Keamanan",
+                title = "LOG PENJAGA KEAMANAN",
                 subtitle = "Deteksi file .apk & tautan penipuan dari notifikasi chat",
                 trailing = "${state.securityAlerts.size} alert"
             )
@@ -223,13 +230,13 @@ fun AutoScreen(
             }
         } else {
             items(state.securityAlerts.take(10), key = { it.id }) { alert ->
-                PocketCard(radius = 12.dp, padding = 12.dp, borderColor = colors.danger.copy(alpha = 0.45f)) {
+                PocketCard(radius = 4.dp, padding = 12.dp, shadowOffset = 3.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StatusTag(label = alert.severity, tone = colors.danger)
+                        StatusTag(label = alert.severity, kind = StampKind.DANGER)
                         Text(
                             text = ByteFormatter.formatShortTime(alert.timestamp),
                             fontFamily = FontFamily.Monospace,
@@ -270,7 +277,7 @@ private fun ModuleSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = colors.textPrimary)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
@@ -281,8 +288,10 @@ private fun ModuleSwitchRow(
             colors = SwitchDefaults.colors(
                 checkedThumbColor = colors.onAccent,
                 checkedTrackColor = colors.accent,
-                uncheckedThumbColor = colors.textSecondary,
-                uncheckedTrackColor = colors.surfaceVariant
+                checkedBorderColor = colors.border,
+                uncheckedThumbColor = colors.textPrimary,
+                uncheckedTrackColor = colors.surfaceVariant,
+                uncheckedBorderColor = colors.border
             )
         )
     }
@@ -303,31 +312,31 @@ private fun ManualFinanceDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
-        title = { Text("Catat Transaksi Manual", color = colors.textPrimary) },
+        shape = RoundedCornerShape(4.dp),
+        title = { Text("Catat Transaksi Manual", color = colors.textPrimary, fontWeight = FontWeight.Black) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    for ((code, label) in listOf("OUT" to "Pengeluaran", "IN" to "Pemasukan")) {
+                    for ((code, label) in listOf("OUT" to "KELUAR", "IN" to "MASUK")) {
                         val active = direction == code
-                        Surface(
-                            onClick = { direction = code },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) colors.accent else colors.surfaceVariant,
-                            border = BorderStroke(1.dp, if (active) colors.accent else colors.border),
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 2.dp, bottom = 2.dp)
+                                .brutalShadow(color = colors.shadow, offsetX = 2.dp, offsetY = 2.dp, cornerRadius = 4.dp)
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (active) colors.accent else colors.surfaceVariant)
+                                .border(2.dp, colors.border, RoundedCornerShape(4.dp))
+                                .clickable { direction = code },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (active) colors.onAccent else colors.textPrimary
-                                )
-                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Black,
+                                color = if (active) colors.onAccent else colors.textPrimary
+                            )
                         }
                     }
                 }
@@ -356,7 +365,7 @@ private fun ManualFinanceDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (errorMsg != null) {
-                    Text(errorMsg!!, color = colors.danger, style = MaterialTheme.typography.bodySmall)
+                    Text(errorMsg!!, color = colors.danger, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -371,12 +380,12 @@ private fun ManualFinanceDialog(
                     onSubmit(amt, direction, merchantText, categoryText)
                 }
             }) {
-                Text("Simpan", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                Text("SIMPAN", color = colors.accentText, fontWeight = FontWeight.Black)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Batal", color = colors.textSecondary)
+                Text("BATAL", color = colors.textSecondary, fontWeight = FontWeight.Bold)
             }
         }
     )

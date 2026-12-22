@@ -7,3 +7,4 @@ android-app/local.properties
 .DS_Store
 *.keystore
 *.jks
+releases/

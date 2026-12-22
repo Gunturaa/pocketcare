@@ -1,9 +1,12 @@
 package com.gunturaa.pocketcare.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,8 +50,10 @@ import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
 import com.gunturaa.pocketcare.ui.components.SectionHeader
+import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StateNoticeCard
 import com.gunturaa.pocketcare.ui.components.StatusTag
+import com.gunturaa.pocketcare.ui.components.brutalShadow
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
 @Composable
@@ -77,28 +84,31 @@ fun StorageScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Permission warning if storage access is missing
             if (!state.permissions.storageAccess) {
                 item {
                     StateNoticeCard(
                         title = "Izin Akses Penyimpanan Diperlukan",
                         description = "Aktifkan izin All Files Access agar PocketCare bisa memindai folder Download, WhatsApp Media, APK bekas, dan file duplikat.",
-                        isError = false,
-                        actionLabel = "Buka Izin Penyimpanan",
+                        actionLabel = "BUKA IZIN PENYIMPANAN",
                         onAction = onRequestStoragePermission
                     )
                 }
             }
 
-            // Summary & scan trigger card
             item {
-                PocketCard(radius = 18.dp, padding = 16.dp) {
+                PocketCard(
+                    radius = 4.dp,
+                    padding = 16.dp,
+                    backgroundColor = colors.heroBg,
+                    shadowOffset = 5.dp,
+                    shadowColor = if (colors.isDark) colors.accent else colors.shadow
+                ) {
                     SectionHeader(
-                        title = "Pembersih & Cloud Offload",
-                        subtitle = "Pindahkan file penting ke Google Drive lalu kosongkan ruang 32GB",
+                        title = "PEMBERSIH & DRIVE OFFLOAD",
+                        subtitle = "Pindahkan file penting ke Google Drive lalu kosongkan memori 32GB",
                         trailing = state.scanResult?.let { "${it.durationMs} ms" }
                     )
                     Spacer(Modifier.height(12.dp))
@@ -113,7 +123,7 @@ fun StorageScreen(
                                 MonoValueText(
                                     text = ByteFormatter.formatBytes(state.scanResult.totalReclaimableBytes),
                                     fontSizeSp = 22,
-                                    color = colors.accent
+                                    color = colors.accentText
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
@@ -131,13 +141,13 @@ fun StorageScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         PrimaryActionButton(
-                            text = if (state.isScanningStorage) "Memindai..." else "Pindai Sekarang",
+                            text = if (state.isScanningStorage) "MEMINDAI..." else "PINDAI SEKARANG",
                             onClick = onRunScan,
                             enabled = !state.isScanningStorage && !state.isOffloading,
-                            modifier = Modifier.weight(1.2f)
+                            modifier = Modifier.weight(1.25f)
                         )
                         SecondaryActionButton(
-                            text = "Cache Sistem",
+                            text = "CACHE SISTEM",
                             onClick = onOpenSystemStorageSettings,
                             modifier = Modifier.weight(1f)
                         )
@@ -145,7 +155,6 @@ fun StorageScreen(
                 }
             }
 
-            // Category chips
             if (allFiles.isNotEmpty()) {
                 item {
                     Row(
@@ -173,7 +182,6 @@ fun StorageScreen(
                 }
             }
 
-            // States: loading, error, empty, or scanned file rows
             when {
                 state.isScanningStorage -> {
                     item {
@@ -199,7 +207,7 @@ fun StorageScreen(
                             title = "Pemindaian terhenti",
                             description = state.storageError,
                             isError = true,
-                            actionLabel = if (!state.permissions.storageAccess) "Aktifkan Izin" else "Coba Lagi",
+                            actionLabel = if (!state.permissions.storageAccess) "AKTIFKAN IZIN" else "COBA LAGI",
                             onAction = if (!state.permissions.storageAccess) onRequestStoragePermission else onRunScan
                         )
                     }
@@ -208,7 +216,7 @@ fun StorageScreen(
                     item {
                         StateNoticeCard(
                             title = "Belum ada hasil pemindaian",
-                            description = "Tekan Pindai Sekarang untuk mendeteksi file besar (>20 MB), APK bekas instalasi, screenshot >7 hari, media WhatsApp, dan file duplikat."
+                            description = "Tekan PINDAI SEKARANG untuk mendeteksi file besar (>20 MB), APK bekas, screenshot >7 hari, media WhatsApp, dan file duplikat."
                         )
                     }
                 }
@@ -216,7 +224,7 @@ fun StorageScreen(
                     item {
                         StateNoticeCard(
                             title = "Tidak ada temuan di kategori ini",
-                            description = "Penyimpanan terlihat bersih untuk filter ini. Kamu bisa memilih kategori lain atau memindai ulang."
+                            description = "Penyimpanan terlihat bersih untuk filter ini. Pilih kategori lain atau pindai ulang."
                         )
                     }
                 }
@@ -232,12 +240,9 @@ fun StorageScreen(
             }
         }
 
-        // Action bar when one or more files are selected
         if (selectedFiles.isNotEmpty()) {
-            Surface(
-                color = colors.surface,
-                border = BorderStroke(1.dp, colors.border)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
+                HorizontalDivider(color = colors.border, thickness = 2.dp)
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -245,14 +250,15 @@ fun StorageScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${selectedFiles.size} file dipilih",
+                            text = "${selectedFiles.size} FILE DIPILIH",
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black,
                             color = colors.textPrimary
                         )
                         MonoValueText(
                             text = ByteFormatter.formatBytes(selectedBytes),
                             fontSizeSp = 15,
-                            color = colors.accent
+                            color = colors.accentText
                         )
                     }
                     Spacer(Modifier.height(10.dp))
@@ -261,14 +267,14 @@ fun StorageScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SecondaryActionButton(
-                            text = "Hapus Lokal",
+                            text = "HAPUS LOKAL",
                             onClick = { showDeleteConfirm = true },
-                            tint = colors.danger,
+                            danger = true,
                             enabled = !state.isOffloading,
                             modifier = Modifier.weight(1f)
                         )
                         PrimaryActionButton(
-                            text = "Offload Drive",
+                            text = "OFFLOAD DRIVE",
                             onClick = { showOffloadConfirm = true },
                             enabled = !state.isOffloading,
                             modifier = Modifier.weight(1.2f)
@@ -283,7 +289,8 @@ fun StorageScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             containerColor = colors.surface,
-            title = { Text("Hapus ${selectedFiles.size} file secara permanen?", color = colors.textPrimary) },
+            shape = RoundedCornerShape(4.dp),
+            title = { Text("Hapus ${selectedFiles.size} file permanen?", color = colors.textPrimary, fontWeight = FontWeight.Black) },
             text = {
                 Text(
                     "Total ${ByteFormatter.formatBytes(selectedBytes)} akan dibebaskan dari penyimpanan HP. File yang dihapus tidak masuk ke tempat sampah.",
@@ -295,12 +302,12 @@ fun StorageScreen(
                     showDeleteConfirm = false
                     onDeleteSelected()
                 }) {
-                    Text("Hapus", color = colors.danger, fontWeight = FontWeight.SemiBold)
+                    Text("HAPUS", color = colors.danger, fontWeight = FontWeight.Black)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Batal", color = colors.textSecondary)
+                    Text("BATAL", color = colors.textSecondary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -310,7 +317,8 @@ fun StorageScreen(
         AlertDialog(
             onDismissRequest = { showOffloadConfirm = false },
             containerColor = colors.surface,
-            title = { Text("Offload ke Google Drive", color = colors.textPrimary) },
+            shape = RoundedCornerShape(4.dp),
+            title = { Text("Offload ke Google Drive", color = colors.textPrimary, fontWeight = FontWeight.Black) },
             text = {
                 Column {
                     Text(
@@ -343,12 +351,12 @@ fun StorageScreen(
                     showOffloadConfirm = false
                     onOffloadSelected(deleteLocalAfterOffload)
                 }) {
-                    Text("Mulai Offload", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    Text("MULAI OFFLOAD", color = colors.accentText, fontWeight = FontWeight.Black)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showOffloadConfirm = false }) {
-                    Text("Batal", color = colors.textSecondary)
+                    Text("BATAL", color = colors.textSecondary, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -358,24 +366,26 @@ fun StorageScreen(
 @Composable
 private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalPocketColors.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) colors.accent else colors.surfaceVariant,
-        border = BorderStroke(1.dp, if (selected) colors.accent else colors.border),
-        modifier = Modifier.heightIn(min = 44.dp)
+    val bg = if (selected) colors.accent else colors.surface
+    val fg = if (selected) colors.onAccent else colors.textPrimary
+    Box(
+        modifier = Modifier
+            .padding(end = 2.dp, bottom = 2.dp)
+            .brutalShadow(color = colors.shadow, offsetX = 2.dp, offsetY = 2.dp, cornerRadius = 4.dp)
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .border(2.dp, colors.border, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) colors.onAccent else colors.textPrimary
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Black,
+            color = fg
+        )
     }
 }
 
@@ -386,43 +396,52 @@ private fun ScannedFileRow(
     onToggle: () -> Unit
 ) {
     val colors = LocalPocketColors.current
-    Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(12.dp),
-        color = if (checked) colors.surfaceVariant else colors.surface,
-        border = BorderStroke(1.dp, if (checked) colors.accent else colors.border),
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 3.dp, bottom = 3.dp)
+            .brutalShadow(color = colors.shadow, offsetX = 3.dp, offsetY = 3.dp, cornerRadius = 4.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            onClick = onToggle,
+            shape = RoundedCornerShape(4.dp),
+            color = if (checked) colors.heroBg else colors.surface,
+            border = BorderStroke(2.dp, colors.border),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = { onToggle() },
-                colors = CheckboxDefaults.colors(checkedColor = colors.accent, checkmarkColor = colors.onAccent)
-            )
-            Spacer(Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = file.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = { onToggle() },
+                    colors = CheckboxDefaults.colors(checkedColor = colors.accent, checkmarkColor = colors.onAccent)
                 )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StatusTag(label = file.category.label, tone = colors.accent)
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ByteFormatter.formatBytes(file.sizeBytes),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
+                        text = file.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatusTag(label = file.category.label, kind = StampKind.ACCENT)
+                        Text(
+                            text = ByteFormatter.formatBytes(file.sizeBytes),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
                 }
             }
         }
