@@ -73,7 +73,7 @@ fun ChatScreen(
     val xzState = state.xiaozhiState
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Compact Xiaozhi Status Bar at top of History screen
+        // Compact Pita Status Bar at top of History screen
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -84,22 +84,24 @@ fun ChatScreen(
             XiaozhiMascot(
                 state = xzState,
                 emotion = state.xiaozhiEmotion,
-                size = 44.dp,
+                size = 48.dp,
+                avatarStyle = state.pitaStyle,
+                avatarColor = state.pitaColor,
                 onClick = onQuickTalk
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Obrolan Xiaozhi",
+                    text = "Obrolan Pita",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary
                 )
                 Text(
                     text = when (xzState) {
-                        XiaozhiState.LISTENING -> "Mendengarkan... ketuk maskot untuk kirim"
-                        XiaozhiState.SPEAKING -> "Sedang menjawab..."
+                        XiaozhiState.LISTENING -> "Mendengarkan... ketuk Pita untuk kirim"
+                        XiaozhiState.SPEAKING -> "Pita sedang menjawab..."
                         XiaozhiState.CONNECTING, XiaozhiState.CHECKING_OTA -> "Menyambung..."
-                        XiaozhiState.READY -> "Siap bicara"
-                        else -> "Ketuk maskot untuk mulai bicara"
+                        XiaozhiState.READY -> "Pita siap bicara"
+                        else -> "Ketuk Pita untuk mulai bicara"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
@@ -204,8 +206,8 @@ fun ChatScreen(
                 item {
                     StateNoticeCard(
                         title = "Belum ada riwayat obrolan",
-                        description = "Ketuk ikon Xiaozhi di Beranda atau di atas untuk mulai ngobrol, lalu semua percakapan akan tersimpan rapi di sini.",
-                        actionLabel = "Pasang Widget Xiaozhi",
+                        description = "Ketuk ikon Pita di Beranda atau di atas untuk mulai ngobrol, lalu semua percakapan akan tersimpan rapi di sini.",
+                        actionLabel = "Pasang Widget Pita",
                         onAction = onPinWidget
                     )
                 }
@@ -248,7 +250,7 @@ fun ChatScreen(
                 OutlinedTextField(
                     value = draftText,
                     onValueChange = { draftText = it },
-                    placeholder = { Text("Tulis pesan ke Xiaozhi...") },
+                    placeholder = { Text("Tulis pesan ke Pita...") },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

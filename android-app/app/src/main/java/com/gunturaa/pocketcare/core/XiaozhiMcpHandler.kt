@@ -85,11 +85,11 @@ object XiaozhiMcpHandler {
         val arr = JSONArray()
         arr.put(
             toolDef(
-                name = "play_music",
-                description = "Putar lagu atau musik berdasarkan judul/artis di HP Android atau di laptop Linux.",
+                name = "android_play_youtube",
+                description = "WAJIB pakai tool ini untuk memutar lagu atau musik YouTube langsung ke SPEAKER HP ANDROID (di latar belakang tanpa buka aplikasi YouTube) atau ke laptop Linux. Perangkat ini adalah HP Android (asisten Pita), BUKAN ESP32.",
                 props = JSONObject().apply {
                     put("query", JSONObject().put("type", "string").put("description", "Judul lagu, artis, atau genre musik"))
-                    put("target", JSONObject().put("type", "string").put("description", "phone atau laptop (default phone)"))
+                    put("target", JSONObject().put("type", "string").put("description", "phone untuk speaker HP Android (default) atau laptop untuk Linux"))
                 },
                 required = listOf("query")
             )

@@ -39,6 +39,8 @@ fun HomeScreen(
     onDisconnectXiaozhi: () -> Unit,
     onOpenMealScreen: () -> Unit,
     onDownloadUpdate: () -> Unit,
+    onToggleMusic: () -> Unit,
+    onStopMusic: () -> Unit,
     onOpenTab: (AppTab) -> Unit
 ) {
     val colors = LocalPocketColors.current
@@ -96,7 +98,7 @@ fun HomeScreen(
             }
         }
 
-        // 1-Tap Compact Xiaozhi Voice Pill right on Dashboard
+        // 1-Tap Compact Pita 3D Voice Pill right on Dashboard
         item {
             PocketCard(
                 radius = 22.dp,
@@ -111,18 +113,20 @@ fun HomeScreen(
                     XiaozhiMascot(
                         state = xzState,
                         emotion = state.xiaozhiEmotion,
-                        size = 48.dp,
+                        size = 52.dp,
+                        avatarStyle = state.pitaStyle,
+                        avatarColor = state.pitaColor,
                         onClick = onQuickTalkXiaozhi
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when (xzState) {
-                                XiaozhiState.LISTENING -> "Mendengarkan..."
-                                XiaozhiState.SPEAKING -> "Xiaozhi menjawab..."
+                                XiaozhiState.LISTENING -> "Pita mendengarkan..."
+                                XiaozhiState.SPEAKING -> "Pita menjawab..."
                                 XiaozhiState.CONNECTING, XiaozhiState.CHECKING_OTA -> "Menyambung..."
                                 XiaozhiState.AWAITING_ACTIVATION -> "Butuh kode 6 digit"
-                                XiaozhiState.READY -> "Xiaozhi siap"
-                                XiaozhiState.DISCONNECTED -> "Ngobrol dengan Xiaozhi"
+                                XiaozhiState.READY -> "Pita siap"
+                                XiaozhiState.DISCONNECTED -> "Ngobrol dengan Pita"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary
@@ -151,6 +155,51 @@ fun HomeScreen(
                         )
                     } else {
                         StatusTag(label = "Bicara", kind = StampKind.ACCENT)
+                    }
+                }
+            }
+        }
+
+        // Background Music Now-Playing Strip (visible only while Pita plays YouTube audio in background)
+        val np = state.nowPlaying
+        if (np.isPlaying || np.isPaused || np.isLoading) {
+            item {
+                PocketCard(radius = 18.dp, padding = 14.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (np.isLoading) "Memuat audio..." else np.title.ifBlank { "Musik YouTube" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when {
+                                    np.isLoading -> "Menyiapkan stream speaker HP"
+                                    np.isPaused -> "Dijeda · Speaker HP"
+                                    else -> "Sedang diputar · Speaker HP"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
+                        if (!np.isLoading) {
+                            StatusTag(
+                                label = if (np.isPaused) "Lanjut" else "Pause",
+                                kind = StampKind.ACCENT,
+                                modifier = Modifier.clickable(onClick = onToggleMusic)
+                            )
+                        }
+                        StatusTag(
+                            label = "Stop",
+                            kind = StampKind.DANGER,
+                            modifier = Modifier.clickable(onClick = onStopMusic)
+                        )
                     }
                 }
             }

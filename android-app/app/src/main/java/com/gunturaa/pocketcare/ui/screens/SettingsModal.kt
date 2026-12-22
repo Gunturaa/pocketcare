@@ -1,7 +1,9 @@
 package com.gunturaa.pocketcare.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,20 +34,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.gunturaa.pocketcare.core.AppUpdater
+import com.gunturaa.pocketcare.data.AppThemePreset
 import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.CloudConfig
 import com.gunturaa.pocketcare.data.LinuxAgentConfig
+import com.gunturaa.pocketcare.data.PitaAvatarColor
+import com.gunturaa.pocketcare.data.PitaAvatarStyle
+import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.ui.PocketUiState
+import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
 import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
+import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
 @Composable
 fun SettingsModal(
     state: PocketUiState,
     onDismiss: () -> Unit,
+    onSelectThemePreset: (AppThemePreset) -> Unit,
+    onSelectPitaStyle: (PitaAvatarStyle) -> Unit,
+    onSelectPitaColor: (PitaAvatarColor) -> Unit,
     onUpdateAutomation: (AutomationSettings) -> Unit,
     onToggleAutoListen: () -> Unit,
     onPinWidget: () -> Unit,
@@ -111,6 +122,77 @@ fun SettingsModal(
 
                 HorizontalDivider(color = colors.border)
 
+                // 0. Theme & 3D Pita Character Customizer
+                Text("Tema & Karakter 3D Pita", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                PocketCard(radius = 20.dp, padding = 14.dp) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        XiaozhiMascot(
+                            state = XiaozhiState.READY,
+                            emotion = "happy",
+                            size = 96.dp,
+                            avatarStyle = state.pitaStyle,
+                            avatarColor = state.pitaColor
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Tema Tampilan", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (preset in AppThemePreset.entries) {
+                            if (state.themePreset == preset) {
+                                PrimaryActionButton(text = preset.label, onClick = {})
+                            } else {
+                                SecondaryActionButton(text = preset.label, onClick = { onSelectThemePreset(preset) })
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text("Bentuk 3D Pita", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (style in PitaAvatarStyle.entries) {
+                            if (state.pitaStyle == style) {
+                                PrimaryActionButton(text = style.label, onClick = {})
+                            } else {
+                                SecondaryActionButton(text = style.label, onClick = { onSelectPitaStyle(style) })
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text("Warna Karakter Pita", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (c in PitaAvatarColor.entries) {
+                            if (state.pitaColor == c) {
+                                PrimaryActionButton(text = c.label, onClick = {})
+                            } else {
+                                SecondaryActionButton(text = c.label, onClick = { onSelectPitaColor(c) })
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(2.dp))
+
                 // 1. Centralized Automation Modules
                 Text("Modul Otomasi", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 SettingSwitchRow(
@@ -165,8 +247,8 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                // 2. Xiaozhi AI & Widget
-                Text("Xiaozhi AI & Widget", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                // 2. Asisten Pita & Widget
+                Text("Asisten Pita & Widget", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 Text(
                     text = "Device ID: ${state.xiaozhiConfig.deviceId}",
                     fontFamily = FontFamily.Monospace,
@@ -175,7 +257,7 @@ fun SettingsModal(
                 )
                 SettingSwitchRow(
                     title = "Mode Hands-Free (Auto Dengar)",
-                    subtitle = "Otomatis dengar lagi setelah Xiaozhi selesai bicara",
+                    subtitle = "Otomatis dengar lagi setelah Pita selesai bicara",
                     checked = state.autoListenEnabled,
                     onCheckedChange = { onToggleAutoListen() }
                 )

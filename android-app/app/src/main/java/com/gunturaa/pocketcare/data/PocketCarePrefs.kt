@@ -10,6 +10,18 @@ class PocketCarePrefs(context: Context) {
         get() = prefs.getBoolean(KEY_DARK_THEME, false)
         set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
 
+    var themePreset: AppThemePreset
+        get() = AppThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, AppThemePreset.MONOKROM.id))
+        set(value) = prefs.edit().putString(KEY_THEME_PRESET, value.id).apply()
+
+    var pitaStyle: PitaAvatarStyle
+        get() = PitaAvatarStyle.fromId(prefs.getString(KEY_PITA_STYLE, PitaAvatarStyle.DROPLET.id))
+        set(value) = prefs.edit().putString(KEY_PITA_STYLE, value.id).apply()
+
+    var pitaColor: PitaAvatarColor
+        get() = PitaAvatarColor.fromId(prefs.getString(KEY_PITA_COLOR, PitaAvatarColor.AUTO.id))
+        set(value) = prefs.edit().putString(KEY_PITA_COLOR, value.id).apply()
+
     fun getCloudConfig(): CloudConfig = CloudConfig(
         gasUrl = prefs.getString(KEY_GAS_URL, "") ?: "",
         apiToken = prefs.getString(KEY_API_TOKEN, "") ?: "",
@@ -140,6 +152,9 @@ class PocketCarePrefs(context: Context) {
     companion object {
         const val DEFAULT_XIAOZHI_OTA = "https://api.tenclass.net/xiaozhi/ota/"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_THEME_PRESET = "theme_preset"
+        private const val KEY_PITA_STYLE = "pita_avatar_style"
+        private const val KEY_PITA_COLOR = "pita_avatar_color"
         private const val KEY_GAS_URL = "gas_url"
         private const val KEY_API_TOKEN = "api_token"
         private const val KEY_DEVICE_NAME = "device_name"

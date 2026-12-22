@@ -98,12 +98,12 @@ class XiaozhiVoiceService : Service() {
 
     private fun buildNotification(state: XiaozhiState, lastLine: String?): Notification {
         val title = when (state) {
-            XiaozhiState.LISTENING -> "Xiaozhi mendengarkan..."
-            XiaozhiState.SPEAKING -> "Xiaozhi menjawab..."
-            XiaozhiState.CONNECTING, XiaozhiState.CHECKING_OTA -> "Menyambung ke Xiaozhi..."
-            XiaozhiState.READY -> "Xiaozhi siap bicara"
+            XiaozhiState.LISTENING -> "Pita mendengarkan..."
+            XiaozhiState.SPEAKING -> "Pita menjawab..."
+            XiaozhiState.CONNECTING, XiaozhiState.CHECKING_OTA -> "Menyambung ke Pita..."
+            XiaozhiState.READY -> "Pita siap bicara"
             XiaozhiState.AWAITING_ACTIVATION -> "Butuh kode 6 digit di aplikasi"
-            XiaozhiState.DISCONNECTED -> "Xiaozhi selesai"
+            XiaozhiState.DISCONNECTED -> "Pita selesai"
         }
         val body = lastLine?.take(90) ?: "Ketuk Bicara/Kirim dari widget atau notifikasi ini."
 

@@ -133,7 +133,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            PocketCareTheme(darkTheme = state.isDarkTheme) {
+            PocketCareTheme(
+                darkTheme = state.isDarkTheme,
+                themePreset = state.themePreset
+            ) {
                 val colors = LocalPocketColors.current
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -176,6 +179,8 @@ class MainActivity : ComponentActivity() {
                                 onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
                                 onOpenMealScreen = { viewModel.openMealScreen(true) },
                                 onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
+                                onToggleMusic = { viewModel.toggleBackgroundMusic() },
+                                onStopMusic = { viewModel.stopBackgroundMusic() },
                                 onOpenTab = { viewModel.selectTab(it) }
                             )
                             AppTab.FINANCE -> FinanceScreen(
@@ -236,6 +241,9 @@ class MainActivity : ComponentActivity() {
                         SettingsModal(
                             state = state,
                             onDismiss = { viewModel.openSettings(false) },
+                            onSelectThemePreset = { viewModel.setThemePreset(it) },
+                            onSelectPitaStyle = { viewModel.setPitaStyle(it) },
+                            onSelectPitaColor = { viewModel.setPitaColor(it) },
                             onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
                             onToggleAutoListen = { viewModel.toggleAutoListen() },
                             onPinWidget = { pinXiaozhiWidget() },

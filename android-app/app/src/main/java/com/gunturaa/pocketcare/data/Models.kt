@@ -189,6 +189,43 @@ data class XiaozhiConfig(
     val wsToken: String
 )
 
+enum class AppThemePreset(val id: String, val label: String) {
+    MONOKROM("MONOKROM", "Monokrom"),
+    MATCHA("MATCHA", "Matcha"),
+    SAMUDRA("SAMUDRA", "Samudra"),
+    SENJA("SENJA", "Senja");
+
+    companion object {
+        fun fromId(id: String?): AppThemePreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: MONOKROM
+    }
+}
+
+enum class PitaAvatarStyle(val id: String, val label: String) {
+    DROPLET("DROPLET", "Tetes 3D"),
+    CAT("CAT", "Kucing 3D"),
+    ROBOT("ROBOT", "Robot 3D"),
+    ORB("ORB", "Bulan 3D");
+
+    companion object {
+        fun fromId(id: String?): PitaAvatarStyle =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DROPLET
+    }
+}
+
+enum class PitaAvatarColor(val id: String, val label: String, val hex: Long) {
+    AUTO("AUTO", "Tema", 0L),
+    OBSIDIAN("OBSIDIAN", "Hitam", 0xFF18181BL),
+    MATCHA("MATCHA", "Matcha", 0xFF15803DL),
+    SKY("SKY", "Biru", 0xFF1D4ED8L),
+    ROSE("ROSE", "Pink Pita", 0xFFBE185DL);
+
+    companion object {
+        fun fromId(id: String?): PitaAvatarColor =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
+    }
+}
+
 enum class XiaozhiState(val label: String) {
     DISCONNECTED("Terputus"),
     CHECKING_OTA("Cek OTA"),
@@ -196,7 +233,7 @@ enum class XiaozhiState(val label: String) {
     CONNECTING("Menyambung"),
     READY("Terhubung"),
     LISTENING("Mendengarkan"),
-    SPEAKING("Xiaozhi Bicara")
+    SPEAKING("Pita Bicara")
 }
 
 data class VoiceMessage(

@@ -11,14 +11,17 @@ import androidx.lifecycle.viewModelScope
 import com.gunturaa.pocketcare.core.AndroidUtilityController
 import com.gunturaa.pocketcare.core.AppUpdateInfo
 import com.gunturaa.pocketcare.core.AppUpdater
+import com.gunturaa.pocketcare.core.BackgroundMusicPlayer
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.core.DeviceMonitor
 import com.gunturaa.pocketcare.core.GasClient
 import com.gunturaa.pocketcare.core.LinuxAgentClient
+import com.gunturaa.pocketcare.core.NowPlayingState
 import com.gunturaa.pocketcare.core.StorageScanner
 import com.gunturaa.pocketcare.core.XiaozhiSessionManager
 import com.gunturaa.pocketcare.data.ActivityLogEntry
 import com.gunturaa.pocketcare.data.AppTab
+import com.gunturaa.pocketcare.data.AppThemePreset
 import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.BackgroundAppInfo
 import com.gunturaa.pocketcare.data.BulkingProfile
@@ -28,6 +31,8 @@ import com.gunturaa.pocketcare.data.FinanceEntry
 import com.gunturaa.pocketcare.data.LinuxAgentConfig
 import com.gunturaa.pocketcare.data.MealEntry
 import com.gunturaa.pocketcare.data.PermissionStatus
+import com.gunturaa.pocketcare.data.PitaAvatarColor
+import com.gunturaa.pocketcare.data.PitaAvatarStyle
 import com.gunturaa.pocketcare.data.PocketCareDb
 import com.gunturaa.pocketcare.data.PocketCarePrefs
 import com.gunturaa.pocketcare.data.SecurityAlert
@@ -54,6 +59,10 @@ import java.util.UUID
 data class PocketUiState(
     val selectedTab: AppTab = AppTab.HOME,
     val isDarkTheme: Boolean = false,
+    val themePreset: AppThemePreset = AppThemePreset.MONOKROM,
+    val pitaStyle: PitaAvatarStyle = PitaAvatarStyle.DROPLET,
+    val pitaColor: PitaAvatarColor = PitaAvatarColor.AUTO,
+    val nowPlaying: NowPlayingState = NowPlayingState(),
     val telemetry: DeviceTelemetry? = null,
     val permissions: PermissionStatus = PermissionStatus(false, false, false, false, false, false),
     val cloudConfig: CloudConfig = CloudConfig("", "", "Android"),
@@ -116,6 +125,9 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     private val _uiState = MutableStateFlow(
         PocketUiState(
             isDarkTheme = prefs.isDarkTheme,
+            themePreset = prefs.themePreset,
+            pitaStyle = prefs.pitaStyle,
+            pitaColor = prefs.pitaColor,
             cloudConfig = prefs.getCloudConfig(),
             linuxConfig = prefs.getLinuxAgentConfig(),
             xiaozhiConfig = prefs.getXiaozhiConfig(),
@@ -129,6 +141,11 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     init {
         XiaozhiSessionManager.ensureInitialized(application)
         XiaozhiSessionManager.onDataChanged = { refreshAll() }
+        viewModelScope.launch {
+            BackgroundMusicPlayer.nowPlaying.collect { np ->
+                _uiState.update { it.copy(nowPlaying = np) }
+            }
+        }
         viewModelScope.launch {
             XiaozhiSessionManager.snapshot.collect { snap ->
                 _uiState.update { prev ->
@@ -369,6 +386,31 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         val next = !_uiState.value.isDarkTheme
         prefs.isDarkTheme = next
         _uiState.update { it.copy(isDarkTheme = next) }
+    }
+
+    fun setThemePreset(preset: AppThemePreset) {
+        prefs.themePreset = preset
+        _uiState.update { it.copy(themePreset = preset) }
+    }
+
+    fun setPitaStyle(style: PitaAvatarStyle) {
+        prefs.pitaStyle = style
+        _uiState.update { it.copy(pitaStyle = style) }
+    }
+
+    fun setPitaColor(color: PitaAvatarColor) {
+        prefs.pitaColor = color
+        _uiState.update { it.copy(pitaColor = color) }
+    }
+
+    fun toggleBackgroundMusic() {
+        val msg = BackgroundMusicPlayer.togglePlayPause()
+        _uiState.update { it.copy(snackbarMessage = msg) }
+    }
+
+    fun stopBackgroundMusic() {
+        val msg = BackgroundMusicPlayer.stop()
+        _uiState.update { it.copy(snackbarMessage = msg) }
     }
 
     fun toggleAutoListen() {

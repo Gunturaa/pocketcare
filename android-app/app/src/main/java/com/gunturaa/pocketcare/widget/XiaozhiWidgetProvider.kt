@@ -37,11 +37,11 @@ class XiaozhiWidgetProvider : AppWidgetProvider() {
             val snap = XiaozhiSessionManager.snapshot.value
             val statusLine = when (snap.state) {
                 XiaozhiState.DISCONNECTED -> "Ketuk Bicara tanpa buka app"
-                XiaozhiState.CHECKING_OTA, XiaozhiState.CONNECTING -> "Menyambung ke Xiaozhi..."
+                XiaozhiState.CHECKING_OTA, XiaozhiState.CONNECTING -> "Menyambung ke Pita..."
                 XiaozhiState.AWAITING_ACTIVATION -> "Buka app untuk kode 6 digit"
                 XiaozhiState.READY -> snap.messages.lastOrNull()?.text?.take(42) ?: "Siap, ketuk Bicara"
                 XiaozhiState.LISTENING -> "Mendengarkan... ketuk Kirim"
-                XiaozhiState.SPEAKING -> snap.messages.lastOrNull()?.text?.take(42) ?: "Xiaozhi menjawab..."
+                XiaozhiState.SPEAKING -> snap.messages.lastOrNull()?.text?.take(42) ?: "Pita menjawab..."
             }
             val buttonLabel = when (snap.state) {
                 XiaozhiState.LISTENING -> "Kirim"

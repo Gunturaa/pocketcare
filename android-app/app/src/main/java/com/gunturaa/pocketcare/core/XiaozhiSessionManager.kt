@@ -59,6 +59,9 @@ object XiaozhiSessionManager {
     @Volatile
     var onStateUpdatedForService: ((XiaozhiState, String?) -> Unit)? = null
 
+    @Volatile
+    private var lastMcpMusicTriggerMs: Long = 0L
+
     private val _snapshot = MutableStateFlow(XiaozhiSessionSnapshot())
     val snapshot: StateFlow<XiaozhiSessionSnapshot> = _snapshot.asStateFlow()
 
@@ -89,8 +92,11 @@ object XiaozhiSessionManager {
                     _snapshot.update { it.copy(emotion = emotion) }
                 },
                 onTranscript = { isUser, text, tag ->
-                    appendMessage(isUser = isUser, text = text, actionTag = tag)
+                    appendMessage(isUser = isUser, text = text, actionTag = if (tag == "Xiaozhi") "Pita" else tag)
                     notifyExternalListeners(ctx)
+                    if (isUser) {
+                        scheduleSttMusicFallbackIfNeeded(ctx, text)
+                    }
                 },
                 onError = { err ->
                     _snapshot.update { it.copy(error = err) }
@@ -380,7 +386,8 @@ object XiaozhiSessionManager {
         val targetLaptop = args.optString("target", "phone").equals("laptop", ignoreCase = true)
 
         val (ok, result) = when (name) {
-            "play_music" -> {
+            "play_music", "android_play_youtube" -> {
+                lastMcpMusicTriggerMs = System.currentTimeMillis()
                 val query = args.optString("query", "")
                 if (targetLaptop) {
                     val res = linuxClient.sendAction(linuxCfg, "play_music", mapOf("query" to query))
@@ -590,6 +597,22 @@ object XiaozhiSessionManager {
         db.logActivity(iso, "Xiaozhi", "Catat $label ${ByteFormatter.formatRupiah(amount)}", merchant)
         CloudSyncWorker.enqueueImmediate(ctx, prefs.getAutomationSettings().wifiOnlySync)
         return "Sheets" to "Tercatat $label ${ByteFormatter.formatRupiah(amount)} untuk $merchant."
+    }
+
+    private fun scheduleSttMusicFallbackIfNeeded(ctx: Context, spokenText: String) {
+        val intent = VoiceCommandRouter.route(spokenText)
+        if (intent !is VoiceIntent.PlayMusic && intent !is VoiceIntent.MediaControl) return
+        val triggerAt = System.currentTimeMillis()
+        scope.launch {
+            kotlinx.coroutines.delay(1500)
+            // If cloud LLM already called android_play_youtube MCP, skip fallback.
+            if (lastMcpMusicTriggerMs >= triggerAt) return@launch
+            val (_, reply) = executeLocalIntent(ctx, intent, spokenText)
+            if (reply.isNotBlank()) {
+                appendMessage(isUser = false, text = reply, actionTag = "Musik")
+                notifyExternalListeners(ctx)
+            }
+        }
     }
 
     private fun appendMessage(isUser: Boolean, text: String, actionTag: String?) {

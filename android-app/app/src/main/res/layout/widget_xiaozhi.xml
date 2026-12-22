@@ -32,7 +32,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Xiaozhi"
+            android:text="Pita"
             android:textColor="#FAF9F6"
             android:textSize="16sp"
             android:textStyle="bold" />
