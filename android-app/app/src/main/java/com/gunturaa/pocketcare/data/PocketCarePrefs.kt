@@ -93,6 +93,23 @@ class PocketCarePrefs(context: Context) {
             .apply()
     }
 
+    fun getWalletBaseBalance(accountId: String): Long =
+        prefs.getLong("${KEY_WALLET_BASE_PREFIX}${accountId.uppercase()}", 0L)
+
+    fun isWalletConfigured(accountId: String): Boolean =
+        prefs.contains("${KEY_WALLET_BASE_PREFIX}${accountId.uppercase()}")
+
+    fun getWalletUpdatedAt(accountId: String): String =
+        prefs.getString("${KEY_WALLET_TS_PREFIX}${accountId.uppercase()}", "") ?: ""
+
+    fun setWalletBaseBalance(accountId: String, amount: Long, updatedAtIso: String) {
+        val key = accountId.uppercase()
+        prefs.edit()
+            .putLong("${KEY_WALLET_BASE_PREFIX}$key", amount.coerceAtLeast(0L))
+            .putString("${KEY_WALLET_TS_PREFIX}$key", updatedAtIso)
+            .apply()
+    }
+
     private fun generateVirtualMac(): String {
         val rnd = java.security.SecureRandom()
         val bytes = ByteArray(6)
@@ -122,5 +139,7 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_XZ_CLIENT_ID = "xiaozhi_client_id"
         private const val KEY_XZ_WS_URL = "xiaozhi_ws_url"
         private const val KEY_XZ_WS_TOKEN = "xiaozhi_ws_token"
+        private const val KEY_WALLET_BASE_PREFIX = "wallet_base_"
+        private const val KEY_WALLET_TS_PREFIX = "wallet_ts_"
     }
 }

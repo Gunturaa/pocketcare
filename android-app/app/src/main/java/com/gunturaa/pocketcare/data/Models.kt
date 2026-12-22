@@ -1,11 +1,69 @@
 package com.gunturaa.pocketcare.data
 
 enum class AppTab(val label: String) {
-    HOME("Ringkas"),
-    STORAGE("Memori"),
-    RAM("RAM"),
-    AUTO("Otomasi"),
-    VOICE("Suara")
+    HOME("Beranda"),
+    FINANCE("Keuangan"),
+    LAPTOP("Laptop"),
+    CHAT("Obrolan"),
+    DEVICE("Perangkat")
+}
+
+enum class WalletKind(val label: String) {
+    BANK("Bank"),
+    EWALLET("E-Wallet"),
+    CASH("Tunai")
+}
+
+data class WalletSpec(
+    val id: String,
+    val name: String,
+    val kind: WalletKind
+)
+
+data class WalletAccount(
+    val id: String,
+    val name: String,
+    val kind: WalletKind,
+    val balance: Long,
+    val isConfigured: Boolean,
+    val txCount: Int
+)
+
+object WalletCatalog {
+    val ALL: List<WalletSpec> = listOf(
+        WalletSpec("BCA", "BCA", WalletKind.BANK),
+        WalletSpec("BRI", "BRI", WalletKind.BANK),
+        WalletSpec("MANDIRI", "Mandiri", WalletKind.BANK),
+        WalletSpec("BNI", "BNI", WalletKind.BANK),
+        WalletSpec("SEABANK", "SeaBank", WalletKind.BANK),
+        WalletSpec("JAGO", "Bank Jago", WalletKind.BANK),
+        WalletSpec("DANA", "DANA", WalletKind.EWALLET),
+        WalletSpec("GOPAY", "GoPay", WalletKind.EWALLET),
+        WalletSpec("OVO", "OVO", WalletKind.EWALLET),
+        WalletSpec("SHOPEEPAY", "ShopeePay", WalletKind.EWALLET),
+        WalletSpec("TUNAI", "Tunai", WalletKind.CASH)
+    )
+
+    fun matchAccountId(sourceApp: String): String {
+        val s = sourceApp.lowercase().trim()
+        return when {
+            s.contains("bca") -> "BCA"
+            s.contains("bri") -> "BRI"
+            s.contains("mandiri") || s.contains("livin") -> "MANDIRI"
+            s.contains("bni") || s.contains("wondr") -> "BNI"
+            s.contains("seabank") -> "SEABANK"
+            s.contains("jago") -> "JAGO"
+            s.contains("dana") -> "DANA"
+            s.contains("gopay") || s.contains("gojek") -> "GOPAY"
+            s.contains("ovo") -> "OVO"
+            s.contains("shopee") -> "SHOPEEPAY"
+            else -> "TUNAI"
+        }
+    }
+
+    fun displayName(accountId: String): String {
+        return ALL.firstOrNull { it.id.equals(accountId, ignoreCase = true) }?.name ?: accountId
+    }
 }
 
 data class DeviceTelemetry(

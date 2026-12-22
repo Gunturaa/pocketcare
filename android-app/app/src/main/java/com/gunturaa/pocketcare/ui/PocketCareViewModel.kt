@@ -30,6 +30,8 @@ import com.gunturaa.pocketcare.data.SecurityAlert
 import com.gunturaa.pocketcare.data.StorageCategory
 import com.gunturaa.pocketcare.data.StorageScanResult
 import com.gunturaa.pocketcare.data.VoiceMessage
+import com.gunturaa.pocketcare.data.WalletAccount
+import com.gunturaa.pocketcare.data.WalletCatalog
 import com.gunturaa.pocketcare.data.XiaozhiConfig
 import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.service.HibernateSession
@@ -64,6 +66,7 @@ data class PocketUiState(
     val isLoadingApps: Boolean = false,
     val recentApps: List<BackgroundAppInfo> = emptyList(),
     val financeEntries: List<FinanceEntry> = emptyList(),
+    val walletAccounts: List<WalletAccount> = emptyList(),
     val securityAlerts: List<SecurityAlert> = emptyList(),
     val isSyncingCloud: Boolean = false,
     val isTestingCloud: Boolean = false,
@@ -149,7 +152,8 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             val telemetry = withContext(Dispatchers.IO) { monitor.readTelemetry() }
             val perms = withContext(Dispatchers.IO) { monitor.checkPermissions() }
             val logs = withContext(Dispatchers.IO) { db.listActivityLogs(20) }
-            val finance = withContext(Dispatchers.IO) { db.listFinance(40) }
+            val finance = withContext(Dispatchers.IO) { db.listFinance(200) }
+            val wallets = withContext(Dispatchers.IO) { computeWallets(finance) }
             val alerts = withContext(Dispatchers.IO) { db.listSecurityAlerts(20) }
             val pending = withContext(Dispatchers.IO) { db.pendingSyncCount() }
 
@@ -159,6 +163,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                     permissions = perms,
                     activityLogs = logs,
                     financeEntries = finance,
+                    walletAccounts = wallets,
                     securityAlerts = alerts,
                     pendingSyncCount = pending,
                     freedBytesTotal = prefs.getFreedBytesTotal()
@@ -170,9 +175,38 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun computeWallets(entries: List<FinanceEntry>): List<WalletAccount> {
+        return WalletCatalog.ALL.map { spec ->
+            val base = prefs.getWalletBaseBalance(spec.id)
+            val updatedAt = prefs.getWalletUpdatedAt(spec.id)
+            val configured = prefs.isWalletConfigured(spec.id)
+            val matching = entries.filter { WalletCatalog.matchAccountId(it.sourceApp) == spec.id }
+            val delta = matching
+                .filter { updatedAt.isBlank() || it.timestamp > updatedAt }
+                .sumOf { if (it.direction == "IN") it.amount else -it.amount }
+            WalletAccount(
+                id = spec.id,
+                name = spec.name,
+                kind = spec.kind,
+                balance = (base + delta).coerceAtLeast(0L),
+                isConfigured = configured,
+                txCount = matching.size
+            )
+        }
+    }
+
+    fun updateWalletBalance(accountId: String, amount: Long) {
+        val iso = ByteFormatter.formatIsoNow()
+        prefs.setWalletBaseBalance(accountId, amount, iso)
+        _uiState.update {
+            it.copy(snackbarMessage = "Saldo ${WalletCatalog.displayName(accountId)} diperbarui.")
+        }
+        refreshAll()
+    }
+
     fun selectTab(tab: AppTab) {
         _uiState.update { it.copy(selectedTab = tab) }
-        if (tab == AppTab.RAM) {
+        if (tab == AppTab.DEVICE) {
             refreshRecentApps()
         }
     }
@@ -407,31 +441,38 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         ctx.startActivity(intent)
     }
 
-    fun addManualFinance(amount: Long, direction: String, merchant: String, category: String) {
+    fun addManualFinance(
+        amount: Long,
+        direction: String,
+        merchant: String,
+        category: String,
+        accountId: String = "TUNAI"
+    ) {
         if (amount <= 0L || merchant.isBlank()) return
         viewModelScope.launch {
             val iso = ByteFormatter.formatIsoNow()
+            val accountName = WalletCatalog.displayName(accountId)
             val entry = FinanceEntry(
                 id = UUID.randomUUID().toString(),
                 timestamp = iso,
                 direction = direction,
                 amount = amount,
                 merchant = merchant.trim(),
-                sourceApp = "Manual",
+                sourceApp = accountName,
                 category = category.trim().ifBlank { "Umum" },
-                rawNote = "Input manual PocketCare",
+                rawNote = "Input manual ($accountName)",
                 synced = false
             )
             withContext(Dispatchers.IO) {
                 db.insertFinance(entry)
                 val sign = if (direction == "IN") "+" else "-"
-                db.logActivity(iso, "Finance", "Catat ($sign${ByteFormatter.formatRupiah(amount)})", merchant.trim())
+                db.logActivity(iso, "Finance", "$accountName ($sign${ByteFormatter.formatRupiah(amount)})", merchant.trim())
             }
             CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
             _uiState.update {
                 it.copy(
                     showAddFinanceModal = false,
-                    snackbarMessage = "Transaksi tersimpan & masuk antrean Sheets."
+                    snackbarMessage = "Transaksi $accountName tersimpan & masuk antrean Sheets."
                 )
             }
             refreshAll()
@@ -615,6 +656,10 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
 
     fun connectXiaozhi() {
         XiaozhiSessionManager.connect(getApplication(), startListeningOnReady = false)
+    }
+
+    fun quickTalkXiaozhi() {
+        XiaozhiSessionManager.toggleTalkFromWidget(getApplication())
     }
 
     fun disconnectXiaozhi() {

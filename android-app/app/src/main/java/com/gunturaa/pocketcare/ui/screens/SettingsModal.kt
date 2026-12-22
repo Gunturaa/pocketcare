@@ -16,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.CloudConfig
 import com.gunturaa.pocketcare.data.LinuxAgentConfig
 import com.gunturaa.pocketcare.ui.PocketUiState
@@ -43,6 +45,9 @@ import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 fun SettingsModal(
     state: PocketUiState,
     onDismiss: () -> Unit,
+    onUpdateAutomation: (AutomationSettings) -> Unit,
+    onToggleAutoListen: () -> Unit,
+    onPinWidget: () -> Unit,
     onSaveConfig: (CloudConfig) -> Unit,
     onTestConnection: (CloudConfig) -> Unit,
     onSaveLinuxConfig: (LinuxAgentConfig) -> Unit,
@@ -65,6 +70,8 @@ fun SettingsModal(
     var linuxToken by remember(state.linuxConfig) { mutableStateOf(state.linuxConfig.token) }
 
     var xiaozhiOtaUrl by remember(state.xiaozhiConfig) { mutableStateOf(state.xiaozhiConfig.otaUrl) }
+
+    val auto = state.automation
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -101,12 +108,73 @@ fun SettingsModal(
 
                 HorizontalDivider(color = colors.border)
 
-                Text("Xiaozhi AI (Tanpa ESP32)", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                // 1. Centralized Automation Modules
+                Text("Modul Otomasi", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                SettingSwitchRow(
+                    title = "Catat Keuangan Otomatis",
+                    subtitle = "Baca notifikasi BCA, BRI, DANA, GoPay, OVO",
+                    checked = auto.financeListenerEnabled,
+                    onCheckedChange = { onUpdateAutomation(auto.copy(financeListenerEnabled = it)) }
+                )
+                SettingSwitchRow(
+                    title = "Phishing & APK Guard",
+                    subtitle = if (state.securityAlerts.isEmpty()) "Deteksi tautan/APK berbahaya" else "${state.securityAlerts.size} peringatan tercatat",
+                    checked = auto.phishingGuardEnabled,
+                    onCheckedChange = { onUpdateAutomation(auto.copy(phishingGuardEnabled = it)) }
+                )
+                SettingSwitchRow(
+                    title = "Pengingat RAM Menipis",
+                    subtitle = "Batas peringatan: ${auto.lowRamThresholdMb} MB",
+                    checked = auto.lowRamAlertEnabled,
+                    onCheckedChange = { onUpdateAutomation(auto.copy(lowRamAlertEnabled = it)) }
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (mb in listOf(300, 450, 600)) {
+                        if (auto.lowRamThresholdMb == mb) {
+                            PrimaryActionButton(
+                                text = "$mb MB",
+                                onClick = {},
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            SecondaryActionButton(
+                                text = "$mb MB",
+                                onClick = { onUpdateAutomation(auto.copy(lowRamThresholdMb = mb)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                SettingSwitchRow(
+                    title = "Sinkronisasi Wi-Fi Saja",
+                    subtitle = "Hemat kuota seluler saat sinkron Sheets",
+                    checked = auto.wifiOnlySync,
+                    onCheckedChange = { onUpdateAutomation(auto.copy(wifiOnlySync = it)) }
+                )
+                SettingSwitchRow(
+                    title = "Pengingat Bersih Harian",
+                    subtitle = "Ingatkan pemindaian memori berkala",
+                    checked = auto.dailyCleanupReminder,
+                    onCheckedChange = { onUpdateAutomation(auto.copy(dailyCleanupReminder = it)) }
+                )
+
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(2.dp))
+
+                // 2. Xiaozhi AI & Widget
+                Text("Xiaozhi AI & Widget", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 Text(
                     text = "Device ID: ${state.xiaozhiConfig.deviceId}",
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
+                )
+                SettingSwitchRow(
+                    title = "Mode Hands-Free (Auto Dengar)",
+                    subtitle = "Otomatis dengar lagi setelah Xiaozhi selesai bicara",
+                    checked = state.autoListenEnabled,
+                    onCheckedChange = { onToggleAutoListen() }
                 )
                 OutlinedTextField(
                     value = xiaozhiOtaUrl,
@@ -118,8 +186,8 @@ fun SettingsModal(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryActionButton(
-                        text = "Simpan URL",
-                        onClick = { onSaveXiaozhiOtaUrl(xiaozhiOtaUrl) },
+                        text = "Pasang Widget",
+                        onClick = onPinWidget,
                         modifier = Modifier.weight(1f)
                     )
                     PrimaryActionButton(
@@ -129,7 +197,7 @@ fun SettingsModal(
                             onDismiss()
                             onConnectXiaozhi()
                         },
-                        modifier = Modifier.weight(1.2f)
+                        modifier = Modifier.weight(1.1f)
                     )
                 }
 
@@ -137,7 +205,8 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                Text("Google Apps Script Cloud", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                // 3. Google Apps Script Cloud
+                Text("Google Apps Script Cloud", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 OutlinedTextField(
                     value = gasUrl,
                     onValueChange = { gasUrl = it },
@@ -185,7 +254,8 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                Text("Kontrol Laptop Linux Mint", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                // 4. Laptop Linux Mint
+                Text("Laptop Linux Mint", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 OutlinedTextField(
                     value = linuxUrl,
                     onValueChange = { linuxUrl = it },
@@ -226,15 +296,38 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                Text("Izin Sistem Android", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                // 5. System Permissions
+                Text("Izin Sistem Android", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 PermissionRow("Mikrofon (Xiaozhi Suara)", state.permissions.recordAudio, onRequestRecordAudio)
-                PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
+                PermissionRow("Penyimpanan (Cleaner & Drive)", state.permissions.storageAccess, onOpenStoragePermission)
                 PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
-                PermissionRow("Akses Notifikasi (Finance & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
+                PermissionRow("Akses Notifikasi (Saldo & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
                 PermissionRow("Aksesibilitas (Auto-Hibernate)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
                 PermissionRow("Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
             }
         }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = LocalPocketColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

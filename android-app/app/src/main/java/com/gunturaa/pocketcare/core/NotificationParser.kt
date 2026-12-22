@@ -19,6 +19,8 @@ object NotificationParser {
         "com.bca.mybca.omni.android" to "myBCA",
         "id.co.bri.brimo" to "BRImo",
         "com.bankmandiri.mandirionline" to "Livin Mandiri",
+        "src.com.bni" to "BNI Mobile",
+        "id.bni.wondr" to "BNI wondr",
         "com.shopee.id" to "ShopeePay",
         "com.seabank.id" to "SeaBank",
         "com.jago.digitalBanking" to "Bank Jago"

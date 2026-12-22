@@ -352,18 +352,46 @@ fun TabGlyph(
                     drawLine(color, Offset(sx, sy), Offset(ex, ey), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
                 }
             }
-            AppTab.STORAGE -> {
+            AppTab.FINANCE -> {
                 drawRoundRect(
                     color = color,
-                    topLeft = Offset(w * 0.16f, h * 0.20f),
-                    size = Size(w * 0.68f, h * 0.60f),
+                    topLeft = Offset(w * 0.14f, h * 0.24f),
+                    size = Size(w * 0.72f, h * 0.54f),
                     cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
                     style = stroke
                 )
-                drawLine(color, Offset(w * 0.18f, h * 0.58f), Offset(w * 0.82f, h * 0.58f), strokeWidth = w * 0.085f)
-                drawCircle(color = color, radius = w * 0.055f, center = Offset(w * 0.66f, h * 0.69f))
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.56f, h * 0.42f),
+                    size = Size(w * 0.30f, h * 0.20f),
+                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+                    style = stroke
+                )
+                drawCircle(color = color, radius = w * 0.045f, center = Offset(w * 0.68f, h * 0.52f))
             }
-            AppTab.RAM -> {
+            AppTab.LAPTOP -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.18f, h * 0.22f),
+                    size = Size(w * 0.64f, h * 0.46f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                    style = stroke
+                )
+                drawLine(color, Offset(w * 0.08f, h * 0.78f), Offset(w * 0.92f, h * 0.78f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
+            }
+            AppTab.CHAT -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.14f, h * 0.18f),
+                    size = Size(w * 0.72f, h * 0.54f),
+                    cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
+                    style = stroke
+                )
+                drawLine(color, Offset(w * 0.34f, h * 0.40f), Offset(w * 0.66f, h * 0.40f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.34f, h * 0.54f), Offset(w * 0.54f, h * 0.54f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.30f, h * 0.72f), Offset(w * 0.22f, h * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+            }
+            AppTab.DEVICE -> {
                 drawRoundRect(
                     color = color,
                     topLeft = Offset(w * 0.25f, h * 0.25f),
@@ -377,31 +405,6 @@ fun TabGlyph(
                     drawLine(color, Offset(w * 0.09f, h * p), Offset(w * 0.22f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
                     drawLine(color, Offset(w * 0.78f, h * p), Offset(w * 0.91f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
                 }
-            }
-            AppTab.AUTO -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.16f, h * 0.18f),
-                    size = Size(w * 0.68f, h * 0.64f),
-                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
-                    style = stroke
-                )
-                drawLine(color, Offset(w * 0.34f, h * 0.42f), Offset(w * 0.66f, h * 0.42f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.34f, h * 0.60f), Offset(w * 0.56f, h * 0.60f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-            }
-            AppTab.VOICE -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.34f, h * 0.14f),
-                    size = Size(w * 0.32f, h * 0.44f),
-                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
-                    style = stroke
-                )
-                drawLine(color, Offset(w * 0.24f, h * 0.50f), Offset(w * 0.24f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.76f, h * 0.50f), Offset(w * 0.76f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.24f, h * 0.62f), Offset(w * 0.76f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.5f, h * 0.62f), Offset(w * 0.5f, h * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                drawLine(color, Offset(w * 0.34f, h * 0.86f), Offset(w * 0.66f, h * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
             }
         }
     }

@@ -9,94 +9,180 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.ui.PocketUiState
 import com.gunturaa.pocketcare.ui.components.InstrumentBar
+import com.gunturaa.pocketcare.ui.components.MonoValueText
 import com.gunturaa.pocketcare.ui.components.PocketCard
-import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
-import com.gunturaa.pocketcare.ui.components.SectionHeader
-import com.gunturaa.pocketcare.ui.components.StateNoticeCard
+import com.gunturaa.pocketcare.ui.components.StampKind
+import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
 @Composable
 fun HomeScreen(
     state: PocketUiState,
-    onStartScan: () -> Unit,
-    onOpenTab: (AppTab) -> Unit,
-    onSyncNow: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onRefreshTelemetry: () -> Unit
+    onQuickTalkXiaozhi: () -> Unit,
+    onDisconnectXiaozhi: () -> Unit,
+    onOpenTab: (AppTab) -> Unit
 ) {
     val colors = LocalPocketColors.current
     val tel = state.telemetry
+    val totalBalance = state.walletAccounts.sumOf { it.balance }
+    val activeWallets = state.walletAccounts.filter { it.balance > 0L }.take(3)
+    val xzState = state.xiaozhiState
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Minimalist Mascot Hero + 1 Direct Voice CTA
+        // 1-Tap Compact Xiaozhi Voice Pill right on Dashboard
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            PocketCard(
+                radius = 22.dp,
+                padding = 14.dp,
+                modifier = Modifier.clickable(onClick = onQuickTalkXiaozhi)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     XiaozhiMascot(
-                        state = state.xiaozhiState,
+                        state = xzState,
                         emotion = state.xiaozhiEmotion,
-                        size = 74.dp,
-                        onClick = { onOpenTab(AppTab.VOICE) }
+                        size = 48.dp,
+                        onClick = onQuickTalkXiaozhi
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        val headline = when {
-                            state.xiaozhiState == XiaozhiState.LISTENING -> "Xiaozhi mendengarkan."
-                            state.xiaozhiState == XiaozhiState.SPEAKING -> "Xiaozhi menjawab."
-                            tel == null -> "Halo."
-                            tel.isLowMemory -> "RAM mulai penuh."
-                            else -> "Ruang bebas\n${ByteFormatter.formatBytes(tel.storageAvailBytes)}."
-                        }
                         Text(
-                            text = headline,
-                            style = MaterialTheme.typography.displaySmall,
+                            text = when (xzState) {
+                                XiaozhiState.LISTENING -> "Mendengarkan..."
+                                XiaozhiState.SPEAKING -> "Xiaozhi menjawab..."
+                                XiaozhiState.CONNECTING, XiaozhiState.CHECKING_OTA -> "Menyambung..."
+                                XiaozhiState.AWAITING_ACTIVATION -> "Butuh kode 6 digit"
+                                XiaozhiState.READY -> "Xiaozhi siap"
+                                XiaozhiState.DISCONNECTED -> "Ngobrol dengan Xiaozhi"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary
                         )
+                        val sub = when (xzState) {
+                            XiaozhiState.LISTENING -> "Ketuk lagi untuk kirim suara"
+                            XiaozhiState.SPEAKING -> state.voiceMessages.lastOrNull()?.text ?: "Ketuk untuk bicara lagi"
+                            XiaozhiState.AWAITING_ACTIVATION -> "Buka tab Obrolan untuk aktivasi"
+                            else -> "Sekali ketuk langsung bicara"
+                        }
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (xzState != XiaozhiState.DISCONNECTED) {
+                        StatusTag(
+                            label = if (xzState == XiaozhiState.LISTENING) "Kirim" else "Putus",
+                            kind = if (xzState == XiaozhiState.LISTENING) StampKind.DANGER else StampKind.NEUTRAL,
+                            modifier = Modifier.clickable {
+                                if (xzState == XiaozhiState.LISTENING) onQuickTalkXiaozhi() else onDisconnectXiaozhi()
+                            }
+                        )
+                    } else {
+                        StatusTag(label = "Bicara", kind = StampKind.ACCENT)
                     }
                 }
-
-                Spacer(Modifier.height(16.dp))
-
-                PrimaryActionButton(
-                    text = if (state.xiaozhiState == XiaozhiState.READY) "Ngobrol dengan Xiaozhi" else "Buka Xiaozhi AI",
-                    onClick = { onOpenTab(AppTab.VOICE) },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
 
-        // Single Clean Inverted Summary Card (Storage + RAM only, zero noise)
+        // Stark Inverted Total Balance Summary Card -> taps to Keuangan
         item {
-            if (tel == null) {
-                StateNoticeCard(
-                    title = "Memuat kondisi perangkat",
-                    description = "Membaca memori dan RAM.",
-                    isLoading = true
+            PocketCard(
+                radius = 24.dp,
+                padding = 20.dp,
+                inverted = true,
+                modifier = Modifier.clickable { onOpenTab(AppTab.FINANCE) }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Total Saldo",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onInvertedSecondary
+                    )
+                    Text(
+                        text = "Keuangan >",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onInvertedSecondary
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                MonoValueText(
+                    text = ByteFormatter.formatRupiah(totalBalance),
+                    fontSizeSp = 28,
+                    color = colors.onInvertedPrimary
                 )
-            } else {
-                PocketCard(radius = 24.dp, padding = 20.dp, inverted = true) {
+                Spacer(Modifier.height(12.dp))
+                if (activeWallets.isEmpty()) {
+                    Text(
+                        text = "Ketuk untuk atur saldo BCA, BRI, DANA, GoPay, dan lainnya.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onInvertedSecondary
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        for (acc in activeWallets) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = acc.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onInvertedSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = ByteFormatter.formatRupiah(acc.balance),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onInvertedPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean Device Memory & RAM Summary Card -> taps to Perangkat
+        if (tel != null) {
+            item {
+                PocketCard(
+                    radius = 22.dp,
+                    padding = 18.dp,
+                    modifier = Modifier.clickable { onOpenTab(AppTab.DEVICE) }
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -104,20 +190,20 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = "Memori",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.onInvertedPrimary
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary
                         )
                         Text(
                             text = "${ByteFormatter.formatBytes(tel.storageAvailBytes)} bebas",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = colors.onInvertedSecondary
+                            color = colors.textSecondary
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    InstrumentBar(fraction = tel.storageUsedFraction, barHeight = 8.dp, onInverted = true)
+                    Spacer(Modifier.height(6.dp))
+                    InstrumentBar(fraction = tel.storageUsedFraction, barHeight = 8.dp)
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -126,35 +212,23 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = "RAM",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.onInvertedPrimary
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary
                         )
                         Text(
                             text = "${ByteFormatter.formatBytes(tel.ramAvailBytes)} bebas",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = colors.onInvertedSecondary
+                            color = colors.textSecondary
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    InstrumentBar(fraction = tel.ramUsedFraction, barHeight = 8.dp, onInverted = true)
-
-                    Spacer(Modifier.height(20.dp))
-
-                    PrimaryActionButton(
-                        text = "Bersihkan Memori",
-                        onInverted = true,
-                        onClick = {
-                            onOpenTab(AppTab.STORAGE)
-                            onStartScan()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Spacer(Modifier.height(6.dp))
+                    InstrumentBar(fraction = tel.ramUsedFraction, barHeight = 8.dp)
                 }
             }
         }
 
-        // 2 Simple Quick Action Tiles (Cloud + Laptop)
+        // 2 Simple Shortcuts: Laptop + Obrolan
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -165,22 +239,16 @@ fun HomeScreen(
                     padding = 16.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable {
-                            if (state.cloudConfig.isConfigured) onSyncNow() else onOpenSettings()
-                        }
+                        .clickable { onOpenTab(AppTab.LAPTOP) }
                 ) {
                     Text(
-                        text = "Cloud",
+                        text = "Laptop",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = when {
-                            state.isSyncingCloud -> "Menyinkron..."
-                            state.cloudConfig.isConfigured -> "Sinkron sekarang"
-                            else -> "Belum diatur"
-                        },
+                        text = if (state.linuxConfig.isConfigured) "Remote siap" else "Belum diatur",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -191,54 +259,19 @@ fun HomeScreen(
                     padding = 16.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { onOpenTab(AppTab.AUTO) }
+                        .clickable { onOpenTab(AppTab.CHAT) }
                 ) {
                     Text(
-                        text = "Laptop",
+                        text = "Obrolan",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (state.linuxConfig.isConfigured) "Terhubung" else "Atur Linux",
+                        text = if (state.voiceMessages.isEmpty()) "Riwayat kosong" else "${state.voiceMessages.size} pesan",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
-                }
-            }
-        }
-
-        // Compact Recent Activity (max 3 clean entries)
-        if (state.activityLogs.isNotEmpty()) {
-            item {
-                SectionHeader(title = "Terbaru")
-            }
-            item {
-                PocketCard(radius = 20.dp, padding = 16.dp) {
-                    val itemsToShow = state.activityLogs.take(3)
-                    itemsToShow.forEachIndexed { idx, entry ->
-                        if (idx > 0) {
-                            HorizontalDivider(color = colors.border, thickness = 1.dp)
-                            Spacer(Modifier.height(12.dp))
-                        }
-                        Text(
-                            text = entry.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary
-                        )
-                        if (entry.detail.isNotBlank()) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = entry.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary
-                            )
-                        }
-                        if (idx < itemsToShow.lastIndex) {
-                            Spacer(Modifier.height(12.dp))
-                        }
-                    }
                 }
             }
         }

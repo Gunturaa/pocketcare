@@ -51,12 +51,12 @@ import androidx.core.content.ContextCompat
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
 import com.gunturaa.pocketcare.ui.components.TabGlyph
-import com.gunturaa.pocketcare.ui.screens.AutoScreen
+import com.gunturaa.pocketcare.ui.screens.ChatScreen
+import com.gunturaa.pocketcare.ui.screens.DeviceScreen
+import com.gunturaa.pocketcare.ui.screens.FinanceScreen
 import com.gunturaa.pocketcare.ui.screens.HomeScreen
-import com.gunturaa.pocketcare.ui.screens.RamScreen
+import com.gunturaa.pocketcare.ui.screens.LaptopScreen
 import com.gunturaa.pocketcare.ui.screens.SettingsModal
-import com.gunturaa.pocketcare.ui.screens.StorageScreen
-import com.gunturaa.pocketcare.ui.screens.VoiceScreen
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.PocketCareTheme
 import com.gunturaa.pocketcare.widget.XiaozhiWidgetProvider
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
     ) { granted ->
         viewModel.refreshAll()
         if (granted) {
-            viewModel.startXiaozhiListening()
+            viewModel.quickTalkXiaozhi()
         } else {
             viewModel.showSnackbar("Izin mikrofon ditolak. Aktifkan Mikrofon di Info Aplikasi.")
             if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
@@ -150,13 +150,45 @@ class MainActivity : ComponentActivity() {
                         when (state.selectedTab) {
                             AppTab.HOME -> HomeScreen(
                                 state = state,
-                                onStartScan = { viewModel.runStorageScan() },
-                                onOpenTab = { viewModel.selectTab(it) },
-                                onSyncNow = { viewModel.syncCloudNow() },
-                                onOpenSettings = { viewModel.openSettings(true) },
-                                onRefreshTelemetry = { viewModel.refreshAll() }
+                                onQuickTalkXiaozhi = { quickTalkWithPermission() },
+                                onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                onOpenTab = { viewModel.selectTab(it) }
                             )
-                            AppTab.STORAGE -> StorageScreen(
+                            AppTab.FINANCE -> FinanceScreen(
+                                state = state,
+                                onOpenAddFinance = { viewModel.openAddFinance(true) },
+                                onDismissAddFinance = { viewModel.openAddFinance(false) },
+                                onSubmitManualFinance = { amt, dir, merchant, cat, accId ->
+                                    viewModel.addManualFinance(amt, dir, merchant, cat, accId)
+                                },
+                                onUpdateWalletBalance = { accId, amt ->
+                                    viewModel.updateWalletBalance(accId, amt)
+                                },
+                                onSyncNow = { viewModel.syncCloudNow() },
+                                onExportMonthlyPdf = { viewModel.exportMonthlyPdf() }
+                            )
+                            AppTab.LAPTOP -> LaptopScreen(
+                                state = state,
+                                onOpenSettings = { viewModel.openSettings(true) },
+                                onTriggerLaptopAction = { action, extras ->
+                                    viewModel.triggerLinuxAction(action, extras)
+                                },
+                                onPushClipboard = { viewModel.pushClipboardToLaptop() },
+                                onPullClipboard = { viewModel.pullClipboardFromLaptop() },
+                                onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) }
+                            )
+                            AppTab.CHAT -> ChatScreen(
+                                state = state,
+                                onQuickTalk = { quickTalkWithPermission() },
+                                onConnectXiaozhi = { viewModel.connectXiaozhi() },
+                                onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                onToggleAutoListen = { viewModel.toggleAutoListen() },
+                                onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
+                                onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
+                                onClearHistory = { viewModel.clearVoiceHistory() },
+                                onPinWidget = { pinXiaozhiWidget() }
+                            )
+                            AppTab.DEVICE -> DeviceScreen(
                                 state = state,
                                 onRunScan = { viewModel.runStorageScan() },
                                 onSelectCategory = { viewModel.selectStorageCategory(it) },
@@ -164,10 +196,7 @@ class MainActivity : ComponentActivity() {
                                 onDeleteSelected = { viewModel.deleteSelectedFiles() },
                                 onOffloadSelected = { deleteLocal -> viewModel.offloadSelectedToDrive(deleteLocal) },
                                 onRequestStoragePermission = { requestStoragePermission() },
-                                onOpenSystemStorageSettings = { openSystemSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) }
-                            )
-                            AppTab.RAM -> RamScreen(
-                                state = state,
+                                onOpenSystemStorageSettings = { openSystemSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
                                 onRefreshRam = { viewModel.refreshRecentApps() },
                                 onHibernateApp = { pkg, name -> viewModel.launchHibernateForApp(pkg, name) },
                                 onSetLowRamThreshold = { mb ->
@@ -176,36 +205,6 @@ class MainActivity : ComponentActivity() {
                                 onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
                                 onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
                             )
-                            AppTab.AUTO -> AutoScreen(
-                                state = state,
-                                onUpdateSettings = { viewModel.updateAutomationSettings(it) },
-                                onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
-                                onOpenAddFinance = { viewModel.openAddFinance(true) },
-                                onDismissAddFinance = { viewModel.openAddFinance(false) },
-                                onSubmitManualFinance = { amt, dir, merchant, cat ->
-                                    viewModel.addManualFinance(amt, dir, merchant, cat)
-                                },
-                                onSyncNow = { viewModel.syncCloudNow() },
-                                onExportMonthlyPdf = { viewModel.exportMonthlyPdf() },
-                                onPushClipboard = { viewModel.pushClipboardToLaptop() },
-                                onPullClipboard = { viewModel.pullClipboardFromLaptop() },
-                                onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) },
-                                onTriggerLaptopAction = { viewModel.triggerLinuxAction(it) }
-                            )
-                            AppTab.VOICE -> VoiceScreen(
-                                state = state,
-                                onConnectXiaozhi = { viewModel.connectXiaozhi() },
-                                onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
-                                onStartListening = { startXiaozhiMicWithPermission() },
-                                onStopListening = { viewModel.stopXiaozhiListening() },
-                                onAbortSpeaking = { viewModel.abortXiaozhiSpeaking() },
-                                onToggleAutoListen = { viewModel.toggleAutoListen() },
-                                onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
-                                onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
-                                onClearHistory = { viewModel.clearVoiceHistory() },
-                                onOpenSettings = { viewModel.openSettings(true) },
-                                onPinWidget = { pinXiaozhiWidget() }
-                            )
                         }
                     }
 
@@ -213,13 +212,16 @@ class MainActivity : ComponentActivity() {
                         SettingsModal(
                             state = state,
                             onDismiss = { viewModel.openSettings(false) },
+                            onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
+                            onToggleAutoListen = { viewModel.toggleAutoListen() },
+                            onPinWidget = { pinXiaozhiWidget() },
                             onSaveConfig = { viewModel.saveCloudConfig(it) },
                             onTestConnection = { viewModel.testCloudConnection(it) },
                             onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
                             onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
                             onSaveXiaozhiOtaUrl = { viewModel.saveXiaozhiOtaUrl(it) },
                             onConnectXiaozhi = {
-                                viewModel.selectTab(AppTab.VOICE)
+                                viewModel.selectTab(AppTab.CHAT)
                                 viewModel.connectXiaozhi()
                             },
                             onOpenStoragePermission = { requestStoragePermission() },
@@ -248,21 +250,21 @@ class MainActivity : ComponentActivity() {
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent == null) return
         val target = intent.getStringExtra(EXTRA_OPEN_TAB)
-        if (target == "VOICE") {
-            viewModel.selectTab(AppTab.VOICE)
+        if (target == "VOICE" || target == "CHAT") {
+            viewModel.selectTab(AppTab.CHAT)
         }
         if (intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)) {
-            startXiaozhiMicWithPermission()
+            quickTalkWithPermission()
         }
     }
 
-    private fun startXiaozhiMicWithPermission() {
+    private fun quickTalkWithPermission() {
         val granted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            viewModel.startXiaozhiListening()
+            viewModel.quickTalkXiaozhi()
         } else {
             recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -368,7 +370,7 @@ private fun EditorialTopBar(
                 )
                 HeaderSoftPill(
                     label = "Atur",
-                    contentDesc = "Buka pengaturan",
+                    contentDesc = "Buka semua pengaturan",
                     onClick = onOpenSettings
                 )
             }
@@ -438,7 +440,7 @@ private fun EditorialBottomBar(
                         TabGlyph(tab = tab, color = fg)
                         Text(
                             text = tab.label,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = fg,
                             maxLines = 1,
