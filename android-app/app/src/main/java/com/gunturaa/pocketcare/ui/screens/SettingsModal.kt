@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.gunturaa.pocketcare.core.AppUpdater
 import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.CloudConfig
 import com.gunturaa.pocketcare.data.LinuxAgentConfig
@@ -59,7 +60,9 @@ fun SettingsModal(
     onOpenNotificationAccess: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onRequestPostNotification: () -> Unit,
-    onRequestRecordAudio: () -> Unit
+    onRequestRecordAudio: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit
 ) {
     val colors = LocalPocketColors.current
     var gasUrl by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.gasUrl) }
@@ -304,6 +307,40 @@ fun SettingsModal(
                 PermissionRow("Akses Notifikasi (Saldo & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
                 PermissionRow("Aksesibilitas (Auto-Hibernate)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
                 PermissionRow("Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
+
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(2.dp))
+
+                // 6. In-App Auto-Updater
+                Text("Pembaruan Aplikasi", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                val cleanVer = AppUpdater.normalizeVersion(state.appVersionName)
+                val upd = state.availableUpdate
+                Text(
+                    text = when {
+                        state.isDownloadingUpdate -> "Mengunduh v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)..."
+                        upd != null && upd.isNewer -> "Versi terpasang: v$cleanVer · Tersedia v${upd.latestVersion}"
+                        else -> "Versi terpasang: v$cleanVer (terbaru)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(
+                        text = if (state.isCheckingUpdate) "Memeriksa..." else "Cek Update",
+                        enabled = !state.isCheckingUpdate && !state.isDownloadingUpdate,
+                        onClick = onCheckUpdate,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (upd != null && upd.isNewer) {
+                        PrimaryActionButton(
+                            text = if (state.isDownloadingUpdate) "${state.updateDownloadProgress}%" else "Update v${upd.latestVersion}",
+                            enabled = !state.isDownloadingUpdate,
+                            onClick = onDownloadUpdate,
+                            modifier = Modifier.weight(1.2f)
+                        )
+                    }
+                }
             }
         }
     }

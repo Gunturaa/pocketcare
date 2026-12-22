@@ -9,6 +9,8 @@ import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gunturaa.pocketcare.core.AndroidUtilityController
+import com.gunturaa.pocketcare.core.AppUpdateInfo
+import com.gunturaa.pocketcare.core.AppUpdater
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.core.DeviceMonitor
 import com.gunturaa.pocketcare.core.GasClient
@@ -93,6 +95,12 @@ data class PocketUiState(
     val showMealScreen: Boolean = false,
     val bulkingProfile: BulkingProfile = BulkingProfile(),
     val todayMeals: List<MealEntry> = emptyList(),
+    val appVersionName: String = "2.2.0",
+    val availableUpdate: AppUpdateInfo? = null,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Int = 0,
+    val pendingInstallApkPath: String? = null,
     val snackbarMessage: String? = null
 )
 
@@ -112,7 +120,8 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             linuxConfig = prefs.getLinuxAgentConfig(),
             xiaozhiConfig = prefs.getXiaozhiConfig(),
             automation = prefs.getAutomationSettings(),
-            freedBytesTotal = prefs.getFreedBytesTotal()
+            freedBytesTotal = prefs.getFreedBytesTotal(),
+            appVersionName = readInstalledVersionName(application)
         )
     )
     val uiState: StateFlow<PocketUiState> = _uiState.asStateFlow()
@@ -141,6 +150,78 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         refreshAll()
+        checkForUpdates(manual = false)
+    }
+
+    private fun readInstalledVersionName(app: Application): String {
+        return try {
+            val pInfo = app.packageManager.getPackageInfo(app.packageName, 0)
+            pInfo.versionName ?: "2.2.0"
+        } catch (_: Exception) {
+            "2.2.0"
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_uiState.value.isCheckingUpdate || _uiState.value.isDownloadingUpdate) return
+        val app = getApplication<Application>()
+        val currentVersion = _uiState.value.appVersionName
+        val isDebugBuild = app.packageName.endsWith(".debug")
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdate = true) }
+            val info = withContext(Dispatchers.IO) {
+                AppUpdater.checkLatestRelease(currentVersion, isDebugBuild)
+            }
+            _uiState.update { prev ->
+                val msg = when {
+                    !manual -> prev.snackbarMessage
+                    info == null -> "Gagal memeriksa update. Pastikan internet aktif."
+                    info.isNewer -> "Update v${info.latestVersion} tersedia!"
+                    else -> "PocketCare sudah versi terbaru (v${AppUpdater.normalizeVersion(currentVersion)})."
+                }
+                prev.copy(
+                    isCheckingUpdate = false,
+                    availableUpdate = info,
+                    snackbarMessage = msg
+                )
+            }
+        }
+    }
+
+    fun downloadAndPrepareUpdate() {
+        val info = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
+        val app = getApplication<Application>()
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDownloadingUpdate = true, updateDownloadProgress = 0) }
+            val apkFile = withContext(Dispatchers.IO) {
+                AppUpdater.downloadApk(app, info.apkUrl, info.apkName) { pct ->
+                    _uiState.update { it.copy(updateDownloadProgress = pct) }
+                }
+            }
+            if (apkFile != null) {
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 100,
+                        pendingInstallApkPath = apkFile.absolutePath
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        snackbarMessage = "Gagal mengunduh file update. Coba lagi."
+                    )
+                }
+            }
+        }
+    }
+
+    fun consumePendingInstallApk() {
+        _uiState.update { it.copy(pendingInstallApkPath = null) }
     }
 
     override fun onCleared() {

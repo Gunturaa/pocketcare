@@ -48,7 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.gunturaa.pocketcare.core.AppUpdater
 import com.gunturaa.pocketcare.data.AppTab
+import java.io.File
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
 import com.gunturaa.pocketcare.ui.components.TabGlyph
 import com.gunturaa.pocketcare.ui.screens.ChatScreen
@@ -123,6 +125,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(state.pendingInstallApkPath) {
+                val apkPath = state.pendingInstallApkPath
+                if (apkPath != null) {
+                    viewModel.consumePendingInstallApk()
+                    installDownloadedApk(File(apkPath))
+                }
+            }
+
             PocketCareTheme(darkTheme = state.isDarkTheme) {
                 val colors = LocalPocketColors.current
                 Scaffold(
@@ -165,6 +175,7 @@ class MainActivity : ComponentActivity() {
                                 onQuickTalkXiaozhi = { quickTalkWithPermission() },
                                 onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
                                 onOpenMealScreen = { viewModel.openMealScreen(true) },
+                                onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
                                 onOpenTab = { viewModel.selectTab(it) }
                             )
                             AppTab.FINANCE -> FinanceScreen(
@@ -242,7 +253,9 @@ class MainActivity : ComponentActivity() {
                             onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
                             onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
                             onRequestPostNotification = { requestPostNotificationPermission() },
-                            onRequestRecordAudio = { recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                            onRequestRecordAudio = { recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                            onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
+                            onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() }
                         )
                     }
                 }
@@ -302,6 +315,31 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Exception) {
+        }
+    }
+
+    private fun installDownloadedApk(apkFile: File) {
+        if (!apkFile.exists()) {
+            viewModel.showSnackbar("File update tidak ditemukan.")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            viewModel.showSnackbar("Aktifkan izin 'Instal aplikasi tidak dikenal' untuk PocketCare, lalu ketuk Update lagi.")
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (_: Exception) {
+            }
+            return
+        }
+        try {
+            startActivity(AppUpdater.createInstallIntent(this, apkFile))
+        } catch (e: Exception) {
+            viewModel.showSnackbar("Gagal membuka installer: ${e.message ?: "kesalahan sistem"}")
         }
     }
 

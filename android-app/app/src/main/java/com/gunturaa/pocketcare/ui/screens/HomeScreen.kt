@@ -38,6 +38,7 @@ fun HomeScreen(
     onQuickTalkXiaozhi: () -> Unit,
     onDisconnectXiaozhi: () -> Unit,
     onOpenMealScreen: () -> Unit,
+    onDownloadUpdate: () -> Unit,
     onOpenTab: (AppTab) -> Unit
 ) {
     val colors = LocalPocketColors.current
@@ -55,6 +56,46 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        // Compact In-App Update Banner (only visible when a newer release exists on GitHub)
+        val update = state.availableUpdate
+        if (update != null && update.isNewer) {
+            item {
+                PocketCard(
+                    radius = 18.dp,
+                    padding = 14.dp,
+                    modifier = Modifier.clickable(enabled = !state.isDownloadingUpdate, onClick = onDownloadUpdate)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Update v${update.latestVersion} tersedia",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = if (state.isDownloadingUpdate) {
+                                    "Mengunduh pembaruan ${state.updateDownloadProgress}%..."
+                                } else {
+                                    "Ketuk untuk update langsung tanpa hapus data"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        StatusTag(
+                            label = if (state.isDownloadingUpdate) "${state.updateDownloadProgress}%" else "Update",
+                            kind = StampKind.ACCENT
+                        )
+                    }
+                }
+            }
+        }
+
         // 1-Tap Compact Xiaozhi Voice Pill right on Dashboard
         item {
             PocketCard(
