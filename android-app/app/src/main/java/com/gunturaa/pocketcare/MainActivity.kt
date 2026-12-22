@@ -1,7 +1,6 @@
 package com.gunturaa.pocketcare
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
@@ -9,13 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,43 +22,42 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.gunturaa.pocketcare.core.AppUpdater
-import com.gunturaa.pocketcare.core.BackgroundMusicPlayer
+import com.gunturaa.pocketcare.core.NowPlayingState
 import com.gunturaa.pocketcare.data.AppTab
-import java.io.File
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
+import com.gunturaa.pocketcare.ui.components.StampKind
+import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.components.TabGlyph
 import com.gunturaa.pocketcare.ui.screens.ChatScreen
 import com.gunturaa.pocketcare.ui.screens.DeviceScreen
@@ -74,9 +66,12 @@ import com.gunturaa.pocketcare.ui.screens.HomeScreen
 import com.gunturaa.pocketcare.ui.screens.LaptopScreen
 import com.gunturaa.pocketcare.ui.screens.MealScreen
 import com.gunturaa.pocketcare.ui.screens.SettingsModal
+import com.gunturaa.pocketcare.ui.theme.LocalAppLang
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.PocketCareTheme
+import com.gunturaa.pocketcare.ui.theme.tr
 import com.gunturaa.pocketcare.widget.XiaozhiWidgetProvider
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -149,142 +144,175 @@ class MainActivity : ComponentActivity() {
 
             PocketCareTheme(
                 darkTheme = state.isDarkTheme,
-                themePreset = state.themePreset
+                themePreset = state.themePreset,
+                appLanguage = state.appLanguage
             ) {
                 val colors = LocalPocketColors.current
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    containerColor = colors.bg,
-                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                    topBar = {
-                        EditorialTopBar(
-                            isDark = state.isDarkTheme,
-                            onToggleTheme = { viewModel.toggleTheme() },
-                            onOpenSettings = { viewModel.openSettings(true) }
-                        )
-                    },
-                    bottomBar = {
-                        EditorialBottomBar(
-                            selected = state.selectedTab,
-                            onSelect = { viewModel.selectTab(it) }
-                        )
-                    }
-                ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.bg)
+                ) {
+                    // Subtle top atmospheric theme glow inspired by the reference UI
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        // Hidden in-app YouTube audio player host so music plays out of phone speaker without opening YouTube app.
-                        HiddenYouTubeAudioHost(
-                            videoId = state.nowPlaying.videoId,
-                            playSeq = state.nowPlaying.playCommandSeq
-                        )
+                            .fillMaxWidth()
+                            .height(260.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.glowTop.copy(alpha = if (colors.isDark) 0.42f else 0.50f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
 
-                        if (state.showMealScreen) {
-                            MealScreen(
-                                state = state,
-                                onBack = { viewModel.openMealScreen(false) },
-                                onSaveProfile = { viewModel.saveBulkingProfile(it) },
-                                onShuffleMenu = { viewModel.shuffleMealPlan() },
-                                onLogMeal = { slotId, food, cal, pro, cost, alsoFin ->
-                                    viewModel.logMeal(slotId, food, cal, pro, cost, alsoFin)
-                                },
-                                onDeleteMeal = { viewModel.deleteMeal(it) }
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = Color.Transparent,
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                        topBar = {
+                            EditorialTopBar(
+                                isDark = state.isDarkTheme,
+                                onToggleTheme = { viewModel.toggleTheme() },
+                                onOpenSettings = { viewModel.openSettings(true) }
                             )
-                        } else when (state.selectedTab) {
-                            AppTab.HOME -> HomeScreen(
+                        },
+                        bottomBar = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                val np = state.nowPlaying
+                                if (np.isPlaying || np.isPaused || np.isLoading) {
+                                    PersistentMusicBar(
+                                        nowPlaying = np,
+                                        onTogglePlayPause = { viewModel.toggleBackgroundMusic() },
+                                        onCycleSleepTimer = { viewModel.cycleSleepTimer() },
+                                        onStop = { viewModel.stopBackgroundMusic() }
+                                    )
+                                }
+                                FloatingPillBottomBar(
+                                    selected = state.selectedTab,
+                                    onSelect = { viewModel.selectTab(it) }
+                                )
+                            }
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            if (state.showMealScreen) {
+                                MealScreen(
+                                    state = state,
+                                    onBack = { viewModel.openMealScreen(false) },
+                                    onSaveProfile = { viewModel.saveBulkingProfile(it) },
+                                    onLogWeight = { viewModel.logWeight(it) },
+                                    onShuffleMenu = { viewModel.shuffleMealPlan() },
+                                    onLogMeal = { slotId, food, cal, pro, cost, alsoFin ->
+                                        viewModel.logMeal(slotId, food, cal, pro, cost, alsoFin)
+                                    },
+                                    onDeleteMeal = { viewModel.deleteMeal(it) }
+                                )
+                            } else when (state.selectedTab) {
+                                AppTab.HOME -> HomeScreen(
+                                    state = state,
+                                    onQuickTalkXiaozhi = { quickTalkWithPermission() },
+                                    onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                    onToggleHideBalance = { viewModel.toggleHideBalance() },
+                                    onOpenMealScreen = { viewModel.openMealScreen(true) },
+                                    onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
+                                    onOpenTab = { viewModel.selectTab(it) }
+                                )
+                                AppTab.FINANCE -> FinanceScreen(
+                                    state = state,
+                                    onToggleHideBalance = { viewModel.toggleHideBalance() },
+                                    onOpenAddFinance = { viewModel.openAddFinance(true) },
+                                    onDismissAddFinance = { viewModel.openAddFinance(false) },
+                                    onSubmitManualFinance = { amt, dir, merchant, cat, accId ->
+                                        viewModel.addManualFinance(amt, dir, merchant, cat, accId)
+                                    },
+                                    onTransferWallets = { fromId, toId, amt ->
+                                        viewModel.transferBetweenWallets(fromId, toId, amt)
+                                    },
+                                    onUpdateWalletBalance = { accId, amt ->
+                                        viewModel.updateWalletBalance(accId, amt)
+                                    },
+                                    onSyncNow = { viewModel.syncCloudNow() },
+                                    onExportMonthlyPdf = { viewModel.exportMonthlyPdf() }
+                                )
+                                AppTab.LAPTOP -> LaptopScreen(
+                                    state = state,
+                                    onOpenSettings = { viewModel.openSettings(true) },
+                                    onTriggerLaptopAction = { action, extras ->
+                                        viewModel.triggerLinuxAction(action, extras)
+                                    },
+                                    onPushClipboard = { viewModel.pushClipboardToLaptop() },
+                                    onPullClipboard = { viewModel.pullClipboardFromLaptop() },
+                                    onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) }
+                                )
+                                AppTab.CHAT -> ChatScreen(
+                                    state = state,
+                                    onQuickTalk = { quickTalkWithPermission() },
+                                    onConnectXiaozhi = { viewModel.connectXiaozhi() },
+                                    onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                    onToggleAutoListen = { viewModel.toggleAutoListen() },
+                                    onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
+                                    onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
+                                    onClearHistory = { viewModel.clearVoiceHistory() },
+                                    onPinWidget = { pinXiaozhiWidget() }
+                                )
+                                AppTab.DEVICE -> DeviceScreen(
+                                    state = state,
+                                    onRunScan = { viewModel.runStorageScan() },
+                                    onSelectCategory = { viewModel.selectStorageCategory(it) },
+                                    onToggleFile = { viewModel.toggleFileSelection(it) },
+                                    onDeleteSelected = { viewModel.deleteSelectedFiles() },
+                                    onOffloadSelected = { deleteLocal -> viewModel.offloadSelectedToDrive(deleteLocal) },
+                                    onRequestStoragePermission = { requestStoragePermission() },
+                                    onOpenSystemStorageSettings = { openSystemSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
+                                    onRefreshRam = { viewModel.refreshRecentApps() },
+                                    onHibernateApp = { pkg, name -> viewModel.launchHibernateForApp(pkg, name) },
+                                    onSetLowRamThreshold = { mb ->
+                                        viewModel.updateAutomationSettings(state.automation.copy(lowRamThresholdMb = mb))
+                                    },
+                                    onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
+                                    onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+                                )
+                            }
+                        }
+
+                        if (state.showSettingsModal) {
+                            SettingsModal(
                                 state = state,
-                                onQuickTalkXiaozhi = { quickTalkWithPermission() },
-                                onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
-                                onOpenMealScreen = { viewModel.openMealScreen(true) },
-                                onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
-                                onToggleMusic = { viewModel.toggleBackgroundMusic() },
-                                onStopMusic = { viewModel.stopBackgroundMusic() },
-                                onOpenTab = { viewModel.selectTab(it) }
-                            )
-                            AppTab.FINANCE -> FinanceScreen(
-                                state = state,
-                                onOpenAddFinance = { viewModel.openAddFinance(true) },
-                                onDismissAddFinance = { viewModel.openAddFinance(false) },
-                                onSubmitManualFinance = { amt, dir, merchant, cat, accId ->
-                                    viewModel.addManualFinance(amt, dir, merchant, cat, accId)
-                                },
-                                onUpdateWalletBalance = { accId, amt ->
-                                    viewModel.updateWalletBalance(accId, amt)
-                                },
-                                onSyncNow = { viewModel.syncCloudNow() },
-                                onExportMonthlyPdf = { viewModel.exportMonthlyPdf() }
-                            )
-                            AppTab.LAPTOP -> LaptopScreen(
-                                state = state,
-                                onOpenSettings = { viewModel.openSettings(true) },
-                                onTriggerLaptopAction = { action, extras ->
-                                    viewModel.triggerLinuxAction(action, extras)
-                                },
-                                onPushClipboard = { viewModel.pushClipboardToLaptop() },
-                                onPullClipboard = { viewModel.pullClipboardFromLaptop() },
-                                onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) }
-                            )
-                            AppTab.CHAT -> ChatScreen(
-                                state = state,
-                                onQuickTalk = { quickTalkWithPermission() },
-                                onConnectXiaozhi = { viewModel.connectXiaozhi() },
-                                onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                onDismiss = { viewModel.openSettings(false) },
+                                onSelectLanguage = { viewModel.setAppLanguage(it) },
+                                onSaveUserName = { viewModel.setUserName(it) },
+                                onSelectThemePreset = { viewModel.setThemePreset(it) },
+                                onSelectPitaStyle = { viewModel.setPitaStyle(it) },
+                                onSelectPitaColor = { viewModel.setPitaColor(it) },
+                                onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
                                 onToggleAutoListen = { viewModel.toggleAutoListen() },
-                                onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
-                                onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
-                                onClearHistory = { viewModel.clearVoiceHistory() },
-                                onPinWidget = { pinXiaozhiWidget() }
-                            )
-                            AppTab.DEVICE -> DeviceScreen(
-                                state = state,
-                                onRunScan = { viewModel.runStorageScan() },
-                                onSelectCategory = { viewModel.selectStorageCategory(it) },
-                                onToggleFile = { viewModel.toggleFileSelection(it) },
-                                onDeleteSelected = { viewModel.deleteSelectedFiles() },
-                                onOffloadSelected = { deleteLocal -> viewModel.offloadSelectedToDrive(deleteLocal) },
-                                onRequestStoragePermission = { requestStoragePermission() },
-                                onOpenSystemStorageSettings = { openSystemSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
-                                onRefreshRam = { viewModel.refreshRecentApps() },
-                                onHibernateApp = { pkg, name -> viewModel.launchHibernateForApp(pkg, name) },
-                                onSetLowRamThreshold = { mb ->
-                                    viewModel.updateAutomationSettings(state.automation.copy(lowRamThresholdMb = mb))
+                                onPinWidget = { pinXiaozhiWidget() },
+                                onSaveConfig = { viewModel.saveCloudConfig(it) },
+                                onTestConnection = { viewModel.testCloudConnection(it) },
+                                onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
+                                onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
+                                onSaveXiaozhiOtaUrl = { viewModel.saveXiaozhiOtaUrl(it) },
+                                onConnectXiaozhi = {
+                                    viewModel.selectTab(AppTab.CHAT)
+                                    viewModel.connectXiaozhi()
                                 },
+                                onOpenStoragePermission = { requestStoragePermission() },
                                 onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
-                                onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+                                onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                                onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
+                                onRequestPostNotification = { requestPostNotificationPermission() },
+                                onRequestRecordAudio = { recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                                onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
+                                onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() }
                             )
                         }
-                    }
-
-                    if (state.showSettingsModal) {
-                        SettingsModal(
-                            state = state,
-                            onDismiss = { viewModel.openSettings(false) },
-                            onSelectThemePreset = { viewModel.setThemePreset(it) },
-                            onSelectPitaStyle = { viewModel.setPitaStyle(it) },
-                            onSelectPitaColor = { viewModel.setPitaColor(it) },
-                            onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
-                            onToggleAutoListen = { viewModel.toggleAutoListen() },
-                            onPinWidget = { pinXiaozhiWidget() },
-                            onSaveConfig = { viewModel.saveCloudConfig(it) },
-                            onTestConnection = { viewModel.testCloudConnection(it) },
-                            onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
-                            onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
-                            onSaveXiaozhiOtaUrl = { viewModel.saveXiaozhiOtaUrl(it) },
-                            onConnectXiaozhi = {
-                                viewModel.selectTab(AppTab.CHAT)
-                                viewModel.connectXiaozhi()
-                            },
-                            onOpenStoragePermission = { requestStoragePermission() },
-                            onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
-                            onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
-                            onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-                            onRequestPostNotification = { requestPostNotificationPermission() },
-                            onRequestRecordAudio = { recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                            onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
-                            onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() }
-                        )
                     }
                 }
             }
@@ -331,12 +359,12 @@ class MainActivity : ComponentActivity() {
                 val provider = ComponentName(this, XiaozhiWidgetProvider::class.java)
                 val ok = mgr.requestPinAppWidget(provider, null, null)
                 if (ok) {
-                    viewModel.showSnackbar("Konfirmasi pemasangan Widget Xiaozhi di layar utama.")
+                    viewModel.showSnackbar("Konfirmasi pemasangan Widget Pita di layar utama.")
                     return
                 }
             }
         }
-        viewModel.showSnackbar("Tekan lama layar utama HP > Widget > pilih Xiaozhi Suara.")
+        viewModel.showSnackbar("Tekan lama layar utama HP > Widget > pilih Pita Suara.")
     }
 
     private fun openExternalUrl(url: String) {
@@ -411,107 +439,80 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun HiddenYouTubeAudioHost(
-    videoId: String,
-    playSeq: Long
+private fun PersistentMusicBar(
+    nowPlaying: NowPlayingState,
+    onTogglePlayPause: () -> Unit,
+    onCycleSleepTimer: () -> Unit,
+    onStop: () -> Unit
 ) {
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-
-    DisposableEffect(Unit) {
-        BackgroundMusicPlayer.onWebViewCommand = { cmd ->
-            mainHandler.post {
-                val wv = webViewRef ?: return@post
-                when (cmd) {
-                    "PAUSE" -> wv.evaluateJavascript(
-                        "(function(){var v=document.querySelector('video');if(v)v.pause();})();",
-                        null
-                    )
-                    "PLAY" -> wv.evaluateJavascript(
-                        "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=1.0;v.play();}})();",
-                        null
-                    )
-                    "STOP" -> {
-                        wv.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null)
-                        wv.loadUrl("about:blank")
-                    }
-                }
-            }
-        }
-        onDispose {
-            BackgroundMusicPlayer.onWebViewCommand = null
-            webViewRef?.loadUrl("about:blank")
-            webViewRef?.destroy()
-            webViewRef = null
-        }
-    }
-
-    LaunchedEffect(videoId, playSeq) {
-        val wv = webViewRef ?: return@LaunchedEffect
-        if (videoId.isBlank()) {
-            wv.loadUrl("about:blank")
-        } else {
-            wv.onResume()
-            wv.loadUrl("https://m.youtube.com/watch?v=$videoId")
-        }
-    }
-
-    AndroidView(
+    val colors = LocalPocketColors.current
+    Box(
         modifier = Modifier
-            .size(2.dp)
-            .alpha(0.01f),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.userAgentString =
-                    "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                webChromeClient = WebChromeClient()
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        val scheme = request?.url?.scheme?.lowercase() ?: return false
-                        // Block intent:// or vnd.youtube: so Android NEVER opens the external YouTube app.
-                        return scheme != "http" && scheme != "https"
-                    }
-
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
-                        if (url.isNullOrBlank() || url == "about:blank") return
-                        val autoPlayJs = """
-                            (function(){
-                              var tries = 0;
-                              var timer = setInterval(function(){
-                                tries++;
-                                var v = document.querySelector('video');
-                                if (v) {
-                                  v.muted = false;
-                                  v.volume = 1.0;
-                                  if (v.paused) {
-                                    var p = v.play();
-                                    if (p && p.catch) p.catch(function(){});
-                                  }
-                                }
-                                var unmute = document.querySelector('.ytp-unmute, button[aria-label*="Unmute"], button[aria-label*="suara"]');
-                                if (unmute) unmute.click();
-                                var playBtn = document.querySelector('button.ytp-large-play-button, button[aria-label="Play"], button[aria-label="Putar"]');
-                                if (playBtn && (!v || v.paused)) playBtn.click();
-                                if ((v && !v.paused && !v.muted) || tries > 20) clearInterval(timer);
-                              }, 400);
-                            })();
-                        """.trimIndent()
-                        view?.evaluateJavascript(autoPlayJs, null)
-                    }
-                }
-                webViewRef = this
-                if (videoId.isNotBlank()) {
-                    loadUrl("https://m.youtube.com/watch?v=$videoId")
-                }
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(colors.heroStart, colors.heroEnd)
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (nowPlaying.isLoading) {
+                        tr("Memuat musik...", "Loading music...")
+                    } else {
+                        nowPlaying.title.ifBlank { tr("Musik Pita", "Pita Music") }
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = when {
+                        nowPlaying.isLoading -> tr("Menyiapkan audio latar belakang", "Preparing background audio")
+                        nowPlaying.isPaused -> tr("Dijeda · Aktif di latar belakang", "Paused · Active in background")
+                        nowPlaying.sleepTimerMinutes > 0 -> tr(
+                            "Diputar · Mati dalam ${nowPlaying.sleepTimerMinutes}m",
+                            "Playing · Stops in ${nowPlaying.sleepTimerMinutes}m"
+                        )
+                        else -> tr("Sedang diputar · Tetap bunyi di Home", "Playing · Keeps playing on Home")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+            if (!nowPlaying.isLoading) {
+                StatusTag(
+                    label = if (nowPlaying.sleepTimerMinutes > 0) "${nowPlaying.sleepTimerMinutes}m" else "Timer",
+                    kind = if (nowPlaying.sleepTimerMinutes > 0) StampKind.WARNING else StampKind.NEUTRAL,
+                    modifier = Modifier.clickable(onClick = onCycleSleepTimer)
+                )
+                StatusTag(
+                    label = if (nowPlaying.isPaused) tr("Lanjut", "Play") else "Pause",
+                    kind = StampKind.SUCCESS,
+                    modifier = Modifier.clickable(onClick = onTogglePlayPause)
+                )
+            }
+            StatusTag(
+                label = "Stop",
+                kind = StampKind.DANGER,
+                modifier = Modifier.clickable(onClick = onStop)
+            )
         }
-    )
+    }
 }
 
 @Composable
@@ -521,41 +522,35 @@ private fun EditorialTopBar(
     onOpenSettings: () -> Unit
 ) {
     val colors = LocalPocketColors.current
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.bg)
             .statusBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "PocketCare",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = colors.textPrimary
-            )
+        Text(
+            text = "PocketCare",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.textPrimary
+        )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                HeaderSoftPill(
-                    label = if (isDark) "Terang" else "Gelap",
-                    contentDesc = "Ubah mode terang dan gelap",
-                    onClick = onToggleTheme
-                )
-                HeaderSoftPill(
-                    label = "Atur",
-                    contentDesc = "Buka semua pengaturan",
-                    onClick = onOpenSettings
-                )
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HeaderSoftPill(
+                label = if (isDark) tr("Terang", "Light") else tr("Gelap", "Dark"),
+                contentDesc = tr("Ubah mode terang dan gelap", "Toggle light and dark theme"),
+                onClick = onToggleTheme
+            )
+            HeaderSoftPill(
+                label = tr("Atur", "Settings"),
+                contentDesc = tr("Buka semua pengaturan", "Open all settings"),
+                onClick = onOpenSettings
+            )
         }
     }
 }
@@ -571,7 +566,7 @@ private fun HeaderSoftPill(
         modifier = Modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(colors.surfaceVariant)
+            .background(colors.surface.copy(alpha = 0.88f))
             .border(1.dp, colors.border, RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .semantics { contentDescription = contentDesc }
@@ -587,44 +582,60 @@ private fun HeaderSoftPill(
 }
 
 @Composable
-private fun EditorialBottomBar(
+private fun FloatingPillBottomBar(
     selected: AppTab,
     onSelect: (AppTab) -> Unit
 ) {
     val colors = LocalPocketColors.current
-    Column(
+    val lang = LocalAppLang.current
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surface)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        HorizontalDivider(color = colors.border, thickness = 1.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .clip(RoundedCornerShape(30.dp))
+                .background(colors.surface.copy(alpha = 0.96f))
+                .border(1.dp, colors.border, RoundedCornerShape(30.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             for (tab in AppTab.entries) {
                 val active = tab == selected
-                val fg = if (active) colors.textPrimary else colors.textSecondary
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (active) colors.surfaceVariant else colors.surface)
+                        .clip(RoundedCornerShape(24.dp))
                         .clickable { onSelect(tab) }
-                        .padding(vertical = 6.dp, horizontal = 2.dp),
+                        .padding(vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        TabGlyph(tab = tab, color = fg)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (active) colors.accent else Color.Transparent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TabGlyph(
+                                tab = tab,
+                                color = if (active) colors.onAccent else colors.textSecondary
+                            )
+                        }
                         Text(
-                            text = tab.label,
-                            fontSize = 11.5.sp,
+                            text = tab.labelFor(lang),
+                            fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = fg,
+                            color = if (active) colors.textPrimary else colors.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

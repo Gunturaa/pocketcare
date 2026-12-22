@@ -17,6 +17,7 @@ import com.gunturaa.pocketcare.data.StorageCategory
 import com.gunturaa.pocketcare.ui.PocketUiState
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
+import com.gunturaa.pocketcare.ui.theme.tr
 
 @Composable
 fun DeviceScreen(
@@ -45,7 +46,7 @@ fun DeviceScreen(
         ) {
             if (!showRam) {
                 PrimaryActionButton(
-                    text = "Memori",
+                    text = tr("Memori", "Storage"),
                     onClick = { showRam = false },
                     modifier = Modifier.weight(1f)
                 )
@@ -59,7 +60,7 @@ fun DeviceScreen(
                 )
             } else {
                 SecondaryActionButton(
-                    text = "Memori",
+                    text = tr("Memori", "Storage"),
                     onClick = { showRam = false },
                     modifier = Modifier.weight(1f)
                 )

@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.gunturaa.pocketcare.data.AppLanguage
 import com.gunturaa.pocketcare.data.VoiceMessage
 import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.ui.PocketUiState
@@ -47,13 +48,22 @@ import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StateNoticeCard
 import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
+import com.gunturaa.pocketcare.ui.theme.LocalAppLang
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
+import com.gunturaa.pocketcare.ui.theme.tr
 
-private val CHAT_QUICK_PROMPTS = listOf(
+private val CHAT_QUICK_PROMPTS_ID = listOf(
     "Putar lagu lofi",
     "Rekap hari ini",
     "Cek laptop",
     "Timer 10 menit"
+)
+
+private val CHAT_QUICK_PROMPTS_EN = listOf(
+    "Play lofi music",
+    "Daily summary",
+    "Check laptop",
+    "Set 10m timer"
 )
 
 @Composable
@@ -69,8 +79,10 @@ fun ChatScreen(
     onPinWidget: () -> Unit
 ) {
     val colors = LocalPocketColors.current
+    val lang = LocalAppLang.current
     var draftText by remember { mutableStateOf("") }
     val xzState = state.xiaozhiState
+    val quickPrompts = if (lang == AppLanguage.EN) CHAT_QUICK_PROMPTS_EN else CHAT_QUICK_PROMPTS_ID
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Compact Pita Status Bar at top of History screen
@@ -91,17 +103,17 @@ fun ChatScreen(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Obrolan Pita",
+                    text = tr("Obrolan Pita", "Pita Chat"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary
                 )
                 Text(
                     text = when (xzState) {
-                        XiaozhiState.LISTENING -> "Mendengarkan... ketuk Pita untuk kirim"
-                        XiaozhiState.SPEAKING -> "Pita sedang menjawab..."
-                        XiaozhiState.CONNECTING, XiaozhiState.CHECKING_OTA -> "Menyambung..."
-                        XiaozhiState.READY -> "Pita siap bicara"
-                        else -> "Ketuk Pita untuk mulai bicara"
+                        XiaozhiState.LISTENING -> tr("Mendengarkan... ketuk Pita untuk kirim", "Listening... tap Pita to send")
+                        XiaozhiState.SPEAKING -> tr("Pita sedang menjawab...", "Pita is replying...")
+                        XiaozhiState.CONNECTING, XiaozhiState.CHECKING_OTA -> tr("Menyambung...", "Connecting...")
+                        XiaozhiState.READY -> tr("Pita siap bicara", "Pita is ready to talk")
+                        else -> tr("Ketuk Pita untuk mulai bicara", "Tap Pita to start talking")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
@@ -123,7 +135,7 @@ fun ChatScreen(
                 item {
                     PocketCard(radius = 22.dp, padding = 18.dp, inverted = true) {
                         Text(
-                            text = "Kode aktivasi xiaozhi.me",
+                            text = tr("Kode aktivasi xiaozhi.me", "xiaozhi.me activation code"),
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.onInvertedSecondary
                         )
@@ -145,7 +157,7 @@ fun ChatScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             PrimaryActionButton(
-                                text = "Sambung",
+                                text = tr("Sambung", "Connect"),
                                 onInverted = true,
                                 onClick = onConnectXiaozhi,
                                 modifier = Modifier.weight(1f)
@@ -158,10 +170,10 @@ fun ChatScreen(
             if (state.xiaozhiError != null) {
                 item {
                     StateNoticeCard(
-                        title = "Koneksi Xiaozhi",
+                        title = tr("Koneksi Pita", "Pita Connection"),
                         description = state.xiaozhiError,
                         isError = true,
-                        actionLabel = "Sambung Lagi",
+                        actionLabel = tr("Sambung Lagi", "Reconnect"),
                         onAction = onConnectXiaozhi
                     )
                 }
@@ -175,7 +187,7 @@ fun ChatScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    for (prompt in CHAT_QUICK_PROMPTS) {
+                    for (prompt in quickPrompts) {
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 42.dp)
@@ -195,8 +207,8 @@ fun ChatScreen(
             if (state.isVoiceProcessing) {
                 item {
                     StateNoticeCard(
-                        title = "Memproses perintah",
-                        description = "Mohon tunggu sebentar.",
+                        title = tr("Memproses perintah", "Processing request"),
+                        description = tr("Mohon tunggu sebentar.", "Please wait a moment."),
                         isLoading = true
                     )
                 }
@@ -205,9 +217,12 @@ fun ChatScreen(
             if (state.voiceMessages.isEmpty()) {
                 item {
                     StateNoticeCard(
-                        title = "Belum ada riwayat obrolan",
-                        description = "Ketuk ikon Pita di Beranda atau di atas untuk mulai ngobrol, lalu semua percakapan akan tersimpan rapi di sini.",
-                        actionLabel = "Pasang Widget Pita",
+                        title = tr("Belum ada riwayat obrolan", "No chat history yet"),
+                        description = tr(
+                            "Ketuk ikon Pita di Beranda atau di atas untuk mulai ngobrol, lalu semua percakapan akan tersimpan rapi di sini.",
+                            "Tap Pita on Home or above to start talking. All conversations will be saved here."
+                        ),
+                        actionLabel = tr("Pasang Widget Pita", "Pin Pita Widget"),
                         onAction = onPinWidget
                     )
                 }
@@ -221,13 +236,13 @@ fun ChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SecondaryActionButton(
-                            text = "Hapus Riwayat",
+                            text = tr("Hapus Riwayat", "Clear History"),
                             onClick = onClearHistory,
                             modifier = Modifier.weight(1f)
                         )
                         if (xzState != XiaozhiState.DISCONNECTED) {
                             SecondaryActionButton(
-                                text = "Putuskan",
+                                text = tr("Putuskan", "Disconnect"),
                                 onClick = onDisconnectXiaozhi,
                                 modifier = Modifier.weight(1f)
                             )
@@ -250,7 +265,7 @@ fun ChatScreen(
                 OutlinedTextField(
                     value = draftText,
                     onValueChange = { draftText = it },
-                    placeholder = { Text("Tulis pesan ke Pita...") },
+                    placeholder = { Text(tr("Tulis pesan ke Pita...", "Message Pita...")) },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -266,12 +281,12 @@ fun ChatScreen(
                 )
                 if (draftText.isBlank()) {
                     PrimaryActionButton(
-                        text = if (xzState == XiaozhiState.LISTENING) "Kirim" else "Bicara",
+                        text = if (xzState == XiaozhiState.LISTENING) tr("Kirim", "Send") else tr("Bicara", "Talk"),
                         onClick = onQuickTalk
                     )
                 } else {
                     PrimaryActionButton(
-                        text = "Kirim",
+                        text = tr("Kirim", "Send"),
                         enabled = !state.isVoiceProcessing,
                         onClick = {
                             onSubmitPrompt(draftText)

@@ -2,12 +2,12 @@ package com.gunturaa.pocketcare.core
 
 import com.gunturaa.pocketcare.data.BulkingProfile
 
-enum class MealSlot(val id: String, val label: String, val suggestedTime: String) {
-    BREAKFAST("BREAKFAST", "Sarapan", "07:00"),
-    SNACK_AM("SNACK_AM", "Cemilan Pagi", "10:30"),
-    LUNCH("LUNCH", "Makan Siang", "13:00"),
-    SNACK_PM("SNACK_PM", "Cemilan Sore", "16:30"),
-    DINNER("DINNER", "Makan Malam", "19:30")
+enum class MealSlot(val id: String, val label: String, val labelEn: String, val suggestedTime: String) {
+    BREAKFAST("BREAKFAST", "Sarapan", "Breakfast", "07:00"),
+    SNACK_AM("SNACK_AM", "Cemilan Pagi", "Morning Snack", "10:30"),
+    LUNCH("LUNCH", "Makan Siang", "Lunch", "13:00"),
+    SNACK_PM("SNACK_PM", "Cemilan Sore", "Afternoon Snack", "16:30"),
+    DINNER("DINNER", "Makan Malam", "Dinner", "19:30")
 }
 
 data class MealSuggestion(
@@ -26,18 +26,31 @@ data class QuickFoodPreset(
     val estCostRp: Int
 )
 
+/**
+ * Realistic Jogja / Indonesian student & daily bulking planner.
+ * Tiers:
+ * - Rp35.000/day: Masak sendiri / stok bahan kos (telur per kg, beras, tempe, pisang, susu literan)
+ * - Rp50.000/day: Warteg / Warmindo Jogja (nasi telur ~Rp11-12rb, nasi ayam/lele ~Rp15-17rb)
+ * - Rp70.000/day: Bulking maksimal / porsi besar + shake penuh
+ */
 object BulkingPlanner {
 
-    val BUDGET_TIERS = listOf(20_000, 30_000, 40_000)
+    val BUDGET_TIERS = listOf(35_000, 50_000, 70_000)
 
     val QUICK_FOODS = listOf(
-        QuickFoodPreset("Nasi 1,5 porsi + 2 Telur", 580, 18, 8_000),
-        QuickFoodPreset("Nasi + Paha Ayam + Tempe", 740, 34, 14_000),
-        QuickFoodPreset("Shake Susu + Pisang + Selai Kacang", 430, 15, 7_000),
-        QuickFoodPreset("Roti Tawar 2 Lbr + Selai Kacang", 340, 12, 5_000),
-        QuickFoodPreset("Nasi + Lele / Kembung + Tahu", 680, 30, 13_000),
-        QuickFoodPreset("Tempe Orek + 2 Tahu Goreng", 320, 19, 5_000)
+        QuickFoodPreset("Nasi + 2 Telur (Warmindo/Warteg)", 590, 19, 12_000),
+        QuickFoodPreset("Nasi + Paha Ayam + Tempe", 740, 34, 17_000),
+        QuickFoodPreset("Pecel Lele + Nasi Tambah + Tahu", 720, 32, 16_000),
+        QuickFoodPreset("Indomie Goreng + 2 Telur Warmindo", 580, 21, 13_000),
+        QuickFoodPreset("Shake Susu Full Cream + Pisang + Selai Kacang", 450, 16, 10_000),
+        QuickFoodPreset("Roti Tawar 2 Lbr + Selai Kacang Tebal", 350, 12, 7_000)
     )
+
+    fun tierLabel(budgetRp: Int): String = when {
+        budgetRp <= 40_000 -> "Rp35rb (Masak)"
+        budgetRp <= 58_000 -> "Rp50rb (Warteg)"
+        else -> "Rp70rb (Max)"
+    }
 
     fun computeTargetCalories(profile: BulkingProfile): Int {
         val bmr = (10f * profile.currentWeightKg) + (6.25f * profile.heightCm) - 115f
@@ -51,87 +64,90 @@ object BulkingPlanner {
 
     fun getDailyPlan(budgetRp: Int, variant: Int): List<MealSuggestion> {
         val tier = when {
-            budgetRp <= 22_000 -> 20_000
-            budgetRp <= 34_000 -> 30_000
-            else -> 40_000
+            budgetRp <= 40_000 -> 35_000
+            budgetRp <= 58_000 -> 50_000
+            else -> 70_000
         }
         val idx = ((variant % 3) + 3) % 3
         return when (tier) {
-            20_000 -> PLANS_20K[idx]
-            30_000 -> PLANS_30K[idx]
-            else -> PLANS_40K[idx]
+            35_000 -> PLANS_35K_COOK[idx]
+            50_000 -> PLANS_50K_WARTEG[idx]
+            else -> PLANS_70K_MAX[idx]
         }
     }
 
-    private val PLANS_20K = listOf(
+    // Tier 1: ~Rp35.000/day (Masak sendiri / beli bahan mentah stok kos)
+    private val PLANS_35K_COOK = listOf(
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Nasi + 2 Telur Dadar + Tempe", "1,5 porsi nasi hangat, 2 telur, 2 potong tempe", 620, 22, 6_000),
-            MealSuggestion(MealSlot.SNACK_AM, "2 Buah Pisang + Kacang", "Pisang ambon/kepok + segenggam kacang goreng", 310, 8, 3_000),
-            MealSuggestion(MealSlot.LUNCH, "Nasi + Tahu Tempe + Telur Rebus", "Warteg/masak sendiri porsi nasi tambah", 670, 25, 6_000),
-            MealSuggestion(MealSlot.SNACK_PM, "Roti Tawar + Selai Kacang", "2 lembar roti + 1,5 sdm selai kacang", 330, 11, 2_500),
-            MealSuggestion(MealSlot.DINNER, "Nasi + Orek Tempe + 1 Telur", "Nasi 1,5 porsi + sayur tumis", 540, 19, 4_500)
+            MealSuggestion(MealSlot.BREAKFAST, "Nasi + 2 Telur Dadar + Tempe (Masak)", "Beras & telur stok kos, tempe 2 potong", 640, 23, 8_000),
+            MealSuggestion(MealSlot.SNACK_AM, "2 Pisang + Kacang Tanah", "Beli sesisir pisang lebih hemat", 320, 8, 5_000),
+            MealSuggestion(MealSlot.LUNCH, "Nasi + Paha Ayam Ungkep + Tahu", "Masak paha ayam 1/2 kg untuk 3-4 porsi", 740, 34, 11_000),
+            MealSuggestion(MealSlot.SNACK_PM, "Roti Tawar 2 Lbr + Selai Kacang", "Stok roti tawar & selai kacang 1 toples", 350, 12, 4_500),
+            MealSuggestion(MealSlot.DINNER, "Nasi + 2 Telur Orak-Arik + Orek Tempe", "Tutup protein malam dengan hemat", 610, 23, 7_500)
         ),
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Nasi Goreng 2 Telur", "Masak minyak cukup + 2 telur orak-arik", 640, 19, 6_000),
-            MealSuggestion(MealSlot.SNACK_AM, "Singkong / Ubi Rebus + Keju", "Karbohidrat padat murah", 320, 7, 3_000),
-            MealSuggestion(MealSlot.LUNCH, "Nasi + Hati Ampela + Tahu", "Protein tinggi harga ekonomis", 660, 29, 6_500),
-            MealSuggestion(MealSlot.SNACK_PM, "Susu UHT + 1 Pisang", "Kalori cair mudah masuk", 310, 10, 3_500),
-            MealSuggestion(MealSlot.DINNER, "Nasi + 2 Telur Balado + Tempe", "Porsi nasi penuh + tempe goreng", 590, 23, 5_000)
+            MealSuggestion(MealSlot.BREAKFAST, "Nasi Goreng 2 Telur (Masak)", "Nasi 1,5 porsi + 2 telur + kecap", 650, 19, 8_000),
+            MealSuggestion(MealSlot.SNACK_AM, "Oat + Susu Full Cream 1L (Tuang)", "Susu kotak 1 liter dibagi 4 gelas", 360, 12, 5_500),
+            MealSuggestion(MealSlot.LUNCH, "Nasi + Hati Ampela + Tempe Goreng", "Hati ampela tinggi protein & ramah kantong", 700, 31, 10_000),
+            MealSuggestion(MealSlot.SNACK_PM, "2 Pisang + 1 sdm Selai Kacang", "Kalori padat cepat saji", 330, 8, 4_500),
+            MealSuggestion(MealSlot.DINNER, "Nasi + 2 Telur Rebus + Tahu Tumis", "Porsi nasi penuh + tahu 2 potong", 600, 24, 7_500)
         ),
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Oat Susu + 2 Telur Rebus", "4 sdm oat + susu kental/UHT + 2 telur", 550, 21, 5_500),
-            MealSuggestion(MealSlot.SNACK_AM, "2 Lembar Roti + Selai Kacang", "Cemilan padat energi", 340, 11, 2_500),
-            MealSuggestion(MealSlot.LUNCH, "Nasi + Ikan Tongkol + Tempe", "Tinggi protein & omega-3", 680, 31, 6_500),
-            MealSuggestion(MealSlot.SNACK_PM, "2 Pisang + 1 sdm Selai Kacang", "Cepat & mengenyangkan", 310, 7, 3_000),
-            MealSuggestion(MealSlot.DINNER, "Nasi + Tahu Telur Kecap", "2 telur + 2 tahu + nasi hangat", 610, 24, 5_000)
+            MealSuggestion(MealSlot.BREAKFAST, "Oat Susu + 2 Telur Rebus", "4 sdm oat + susu full cream + 2 telur", 580, 22, 8_000),
+            MealSuggestion(MealSlot.SNACK_AM, "Roti Tawar 2 Lbr + Selai Kacang", "Cemilan padat energi pagi", 350, 12, 4_500),
+            MealSuggestion(MealSlot.LUNCH, "Nasi + Ikan Tongkol/Kembung + Tempe", "Beli ikan pasar + goreng di kos", 710, 33, 11_000),
+            MealSuggestion(MealSlot.SNACK_PM, "Singkong / Ubi Rebus + Susu", "Karbohidrat lokal murah meriah", 340, 8, 4_500),
+            MealSuggestion(MealSlot.DINNER, "Nasi + Tahu Telur Kecap", "2 telur + 2 tahu + nasi hangat", 620, 24, 7_500)
         )
     )
 
-    private val PLANS_30K = listOf(
+    // Tier 2: ~Rp50.000/day (Harga realistis Warteg / Warmindo Jogja)
+    private val PLANS_50K_WARTEG = listOf(
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Nasi + 2 Telur Dadar + Tempe", "Nasi 1,5 porsi + 2 telur + 2 tempe", 650, 24, 7_000),
-            MealSuggestion(MealSlot.SNACK_AM, "Roti Selai Kacang + Pisang", "2 lembar roti + selai kacang tebal + 1 pisang", 410, 13, 4_500),
-            MealSuggestion(MealSlot.LUNCH, "Nasi + Paha Ayam + Tahu Tempe", "Nasi 1,5-2 porsi + paha ayam goreng/bakar", 760, 36, 11_000),
-            MealSuggestion(MealSlot.SNACK_PM, "Shake Susu Full Cream + Pisang", "250ml susu full cream + pisang + 2 sdm oat", 420, 15, 5_500),
-            MealSuggestion(MealSlot.DINNER, "Nasi + 2 Telur Balado + Orek Tempe", "Nasi 1,5 porsi + sayur tumis", 610, 23, 6_000)
+            MealSuggestion(MealSlot.BREAKFAST, "Nasi Telur Dadar + Tempe (Warmindo)", "Harga Jogja ~Rp11.000-12.000", 630, 22, 12_000),
+            MealSuggestion(MealSlot.SNACK_AM, "2 Pisang / Roti Selai Kacang", "Cemilan di antara makan", 340, 10, 6_000),
+            MealSuggestion(MealSlot.LUNCH, "Nasi + Paha Ayam + Tahu (Warteg)", "Porsi nasi tambah + lauk protein", 760, 35, 16_000),
+            MealSuggestion(MealSlot.SNACK_PM, "Susu UHT Full Cream 250ml + Pisang", "Minimarket Jogja ~Rp7.000 + pisang", 360, 11, 8_000),
+            MealSuggestion(MealSlot.DINNER, "Nasi + Telur Balado + Orek Tempe", "Warteg malam ~Rp11.000-12.000", 610, 22, 11_000)
         ),
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Nasi Uduk + 2 Telur + Tempe", "Karbo + lemak gurih tinggi kalori", 690, 22, 8_000),
-            MealSuggestion(MealSlot.SNACK_AM, "Susu Full Cream + 2 Pisang", "Kalori cair praktis", 380, 11, 5_000),
-            MealSuggestion(MealSlot.LUNCH, "Pecel Lele + Nasi Tambah + Tahu", "1 ekor lele + nasi 1,5 porsi + tahu", 740, 33, 11_000),
-            MealSuggestion(MealSlot.SNACK_PM, "Roti Tawar 2 Lbr + Selai Kacang", "Tambahan lemak sehat & protein", 350, 12, 3_000),
-            MealSuggestion(MealSlot.DINNER, "Nasi + Ayam Suwir + 1 Telur", "Protein padat sebelum tidur", 620, 30, 7_500)
+            MealSuggestion(MealSlot.BREAKFAST, "Nasi Uduk / Kuning + Telur + Tempe", "Sarapan pinggir jalan Jogja", 670, 20, 11_000),
+            MealSuggestion(MealSlot.SNACK_AM, "Roti Tawar 2 Lbr + Selai Kacang", "Stok cemilan di kamar kos", 350, 12, 5_000),
+            MealSuggestion(MealSlot.LUNCH, "Pecel Lele + Nasi + Tahu Tempe", "Warung tenda Jogja ~Rp16.000", 740, 33, 16_000),
+            MealSuggestion(MealSlot.SNACK_PM, "Susu Full Cream 250ml + Oat", "Kalori cair biar gampang surplus", 390, 13, 8_000),
+            MealSuggestion(MealSlot.DINNER, "Nasi + Ayam Suwir + Telur (Burjo)", "Warmindo / Burjo malam", 640, 28, 13_000)
         ),
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Nasi + 3 Telur Orak-Arik", "Protein tinggi pagi hari", 660, 24, 7_500),
-            MealSuggestion(MealSlot.SNACK_AM, "Oat + Susu Full Cream + Pisang", "Semangkuk oat hangat padat kalori", 420, 14, 5_000),
-            MealSuggestion(MealSlot.LUNCH, "Nasi + Ikan Kembung + Tempe", "Tinggi protein & kalori sehat", 730, 35, 11_000),
-            MealSuggestion(MealSlot.SNACK_PM, "Kacang Rebus / Roti Selai Kacang", "Cemilan sore anti-lapar", 360, 13, 3_500),
-            MealSuggestion(MealSlot.DINNER, "Nasi + Hati Ampela + Tahu", "Murah, padat zat besi & protein", 630, 28, 7_000)
+            MealSuggestion(MealSlot.BREAKFAST, "Magelangan / Nasi Goreng Telur", "Porsi kenyang Warmindo Jogja", 680, 19, 13_000),
+            MealSuggestion(MealSlot.SNACK_AM, "Susu UHT Full Cream + 1 Pisang", "Booster kalori pagi", 330, 10, 8_000),
+            MealSuggestion(MealSlot.LUNCH, "Nasi + Ikan Kembung + Tempe", "Warteg/Ramesan Jogja ~Rp15.000", 720, 34, 15_000),
+            MealSuggestion(MealSlot.SNACK_PM, "Roti Selai Kacang / Kacang Rebus", "Cemilan sore anti-lapar", 350, 12, 6_000),
+            MealSuggestion(MealSlot.DINNER, "Nasi + 2 Telur Dadar + Sayur", "Tutup target harian ~Rp11.000", 600, 21, 11_000)
         )
     )
 
-    private val PLANS_40K = listOf(
+    // Tier 3: ~Rp70.000/day (Bulking Maksimal)
+    private val PLANS_70K_MAX = listOf(
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Nasi + 3 Telur + Tempe + Susu", "Sarapan lengkap 3 telur + 200ml susu full cream", 780, 32, 10_000),
-            MealSuggestion(MealSlot.SNACK_AM, "Roti Selai Kacang + 2 Pisang", "Cemilan padat 450+ kkal", 460, 14, 5_500),
-            MealSuggestion(MealSlot.LUNCH, "Nasi Padang Ayam Bakar + Telur", "Porsi besar protein tinggi", 860, 42, 14_000),
-            MealSuggestion(MealSlot.SNACK_PM, "Shake Bulking (Susu+Oat+Pisang+Selai)", "Kalori cair ~500 kkal", 510, 18, 7_000),
-            MealSuggestion(MealSlot.DINNER, "Nasi + Dada/Paha Ayam + Tahu", "Tutup target protein harian", 720, 38, 10_000)
+            MealSuggestion(MealSlot.BREAKFAST, "Nasi + 2 Telur + Ayam + Susu", "Sarapan padat protein & kalori", 790, 34, 17_000),
+            MealSuggestion(MealSlot.SNACK_AM, "Roti Selai Kacang + 2 Pisang", "Cemilan 460+ kkal", 460, 14, 9_000),
+            MealSuggestion(MealSlot.LUNCH, "Nasi Padang Ayam Bakar + Telur", "Porsi besar tinggi kalori", 880, 42, 20_000),
+            MealSuggestion(MealSlot.SNACK_PM, "Shake Bulking (Susu+Oat+Pisang+Selai)", "Kalori cair ~510 kkal", 510, 18, 10_000),
+            MealSuggestion(MealSlot.DINNER, "Nasi + Ayam Geprek + Tahu Tempe", "Tutup surplus harian", 760, 36, 16_000)
         ),
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Nasi Goreng Ayam + 2 Telur", "Kalori cepat + protein tinggi", 760, 31, 10_000),
-            MealSuggestion(MealSlot.SNACK_AM, "Yogurt / Susu Full Cream + Oat", "Lemak sehat & probiotik", 420, 15, 6_500),
-            MealSuggestion(MealSlot.LUNCH, "Nasi + Ikan Kembung + 2 Tahu Tempe", "Tinggi protein & Omega-3", 780, 38, 12_000),
-            MealSuggestion(MealSlot.SNACK_PM, "Roti 2 Lbr + Selai Kacang + Keju", "Padat kalori untuk bulking", 450, 16, 5_500),
-            MealSuggestion(MealSlot.DINNER, "Nasi + Sate Ayam / Pecel Ayam", "Porsi protein maksimal", 740, 37, 12_000)
+            MealSuggestion(MealSlot.BREAKFAST, "Nasi Goreng Ayam + 2 Telur", "Kalori cepat pagi hari", 770, 32, 16_000),
+            MealSuggestion(MealSlot.SNACK_AM, "Susu Full Cream + Oat + Kacang", "Lemak sehat & karbo kompleks", 440, 15, 10_000),
+            MealSuggestion(MealSlot.LUNCH, "Nasi + Ikan Kembung + 2 Telur", "Tinggi protein & Omega-3", 810, 41, 19_000),
+            MealSuggestion(MealSlot.SNACK_PM, "Roti 2 Lbr + Selai Kacang + Keju", "Padat kalori sore hari", 450, 16, 9_000),
+            MealSuggestion(MealSlot.DINNER, "Nasi + Sate Ayam / Pecel Ayam", "Protein maksimal malam hari", 760, 38, 18_000)
         ),
         listOf(
-            MealSuggestion(MealSlot.BREAKFAST, "Bubur/Nasi + 2 Telur + Ayam + Susu", "Mudah dicerna & padat gizi", 740, 30, 10_000),
-            MealSuggestion(MealSlot.SNACK_AM, "Shake Susu + Pisang + Selai Kacang", "Booster kalori pagi", 470, 16, 6_500),
-            MealSuggestion(MealSlot.LUNCH, "Nasi + Ayam Geprek + Tempe + Telur", "Surplus kalori cepat", 850, 41, 14_000),
-            MealSuggestion(MealSlot.SNACK_PM, "2 Pisang + Kacang Panggang", "Lemak sehat sore hari", 390, 12, 4_500),
-            MealSuggestion(MealSlot.DINNER, "Nasi + Lele Goreng + Tahu + Sayur", "Protein tinggi malam hari", 710, 34, 11_000)
+            MealSuggestion(MealSlot.BREAKFAST, "Soto/Bubur + 2 Telur + Sate Ati", "Mudah dicerna & tinggi gizi", 740, 31, 16_000),
+            MealSuggestion(MealSlot.SNACK_AM, "Shake Susu + Pisang + Selai Kacang", "Booster kalori cair", 470, 16, 10_000),
+            MealSuggestion(MealSlot.LUNCH, "Nasi + Ayam Bakar + Tempe + Telur", "Surplus kalori cepat", 860, 42, 20_000),
+            MealSuggestion(MealSlot.SNACK_PM, "2 Pisang + Kacang Panggang", "Lemak sehat sore", 390, 12, 8_000),
+            MealSuggestion(MealSlot.DINNER, "Pecel Lele 2 Ekor / Ayam + Nasi", "Protein ekstra sebelum tidur", 790, 40, 18_000)
         )
     )
 }

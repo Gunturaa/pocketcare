@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import com.gunturaa.pocketcare.data.AppLanguage
 import com.gunturaa.pocketcare.data.AppThemePreset
 
 data class PocketColors(
@@ -31,6 +32,9 @@ data class PocketColors(
     val textSecondary: Color,
     val accent: Color,
     val onAccent: Color,
+    val heroStart: Color,
+    val heroEnd: Color,
+    val glowTop: Color,
     val success: Color,
     val warning: Color,
     val danger: Color,
@@ -52,6 +56,9 @@ val EditorialLightColors = PocketColors(
     textSecondary = Color(0xFF52525B),
     accent = Color(0xFF111113),
     onAccent = Color(0xFFFFFFFF),
+    heroStart = Color(0xFF18181B),
+    heroEnd = Color(0xFF27272A),
+    glowTop = Color(0xFFE7E5E4),
     success = Color(0xFF166534),
     warning = Color(0xFF92400E),
     danger = Color(0xFFB91C1C),
@@ -73,6 +80,9 @@ val EditorialDarkColors = PocketColors(
     textSecondary = Color(0xFFA1A1AA),
     accent = Color(0xFFF5F4F0),
     onAccent = Color(0xFF111113),
+    heroStart = Color(0xFF27272A),
+    heroEnd = Color(0xFF3F3F46),
+    glowTop = Color(0xFF27272A),
     success = Color(0xFF4ADE80),
     warning = Color(0xFFFBBF24),
     danger = Color(0xFFF87171),
@@ -80,6 +90,40 @@ val EditorialDarkColors = PocketColors(
     warningBg = Color(0xFF33260D),
     dangerBg = Color(0xFF351618),
     isDark = true
+)
+
+private val VioletLightColors = EditorialLightColors.copy(
+    bg = Color(0xFFF5F3FF),
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFEDE9FE),
+    border = Color(0xFFDDD6FE),
+    invertedSurface = Color(0xFF24124D),
+    onInvertedPrimary = Color(0xFFF9F7FF),
+    onInvertedSecondary = Color(0xFFD2C7F2),
+    textPrimary = Color(0xFF1A1230),
+    textSecondary = Color(0xFF574B7A),
+    accent = Color(0xFF6D28D9),
+    onAccent = Color(0xFFFFFFFF),
+    heroStart = Color(0xFF5B21B6),
+    heroEnd = Color(0xFF7C3AED),
+    glowTop = Color(0xFFD8B4FE)
+)
+
+private val VioletDarkColors = EditorialDarkColors.copy(
+    bg = Color(0xFF0B0816),
+    surface = Color(0xFF161129),
+    surfaceVariant = Color(0xFF221A3D),
+    border = Color(0xFF322759),
+    invertedSurface = Color(0xFF2D1666),
+    onInvertedPrimary = Color(0xFFFFFFFF),
+    onInvertedSecondary = Color(0xFFDDD6FE),
+    textPrimary = Color(0xFFF7F5FF),
+    textSecondary = Color(0xFFB8AEDB),
+    accent = Color(0xFF7C3AED),
+    onAccent = Color(0xFFFFFFFF),
+    heroStart = Color(0xFF4C1D95),
+    heroEnd = Color(0xFF7C3AED),
+    glowTop = Color(0xFF4C1D95)
 )
 
 private val MatchaLightColors = EditorialLightColors.copy(
@@ -92,7 +136,10 @@ private val MatchaLightColors = EditorialLightColors.copy(
     textPrimary = Color(0xFF132218),
     textSecondary = Color(0xFF445B4B),
     accent = Color(0xFF1B4332),
-    onAccent = Color(0xFFFFFFFF)
+    onAccent = Color(0xFFFFFFFF),
+    heroStart = Color(0xFF14532D),
+    heroEnd = Color(0xFF166534),
+    glowTop = Color(0xFFBBF7D0)
 )
 
 private val MatchaDarkColors = EditorialDarkColors.copy(
@@ -100,13 +147,16 @@ private val MatchaDarkColors = EditorialDarkColors.copy(
     surface = Color(0xFF141E17),
     surfaceVariant = Color(0xFF1E2D23),
     border = Color(0xFF2B3F31),
-    invertedSurface = Color(0xFFDCFCE7),
-    onInvertedPrimary = Color(0xFF0F2417),
-    onInvertedSecondary = Color(0xFF355943),
+    invertedSurface = Color(0xFF143322),
+    onInvertedPrimary = Color(0xFFECFDF3),
+    onInvertedSecondary = Color(0xFFB7E4C7),
     textPrimary = Color(0xFFECFDF3),
     textSecondary = Color(0xFF9BB5A3),
     accent = Color(0xFF86EFAC),
-    onAccent = Color(0xFF0A1A10)
+    onAccent = Color(0xFF0A1A10),
+    heroStart = Color(0xFF14532D),
+    heroEnd = Color(0xFF15803D),
+    glowTop = Color(0xFF14532D)
 )
 
 private val SamudraLightColors = EditorialLightColors.copy(
@@ -119,7 +169,10 @@ private val SamudraLightColors = EditorialLightColors.copy(
     textPrimary = Color(0xFF0F1B2D),
     textSecondary = Color(0xFF475970),
     accent = Color(0xFF1D4ED8),
-    onAccent = Color(0xFFFFFFFF)
+    onAccent = Color(0xFFFFFFFF),
+    heroStart = Color(0xFF1E3A8A),
+    heroEnd = Color(0xFF1D4ED8),
+    glowTop = Color(0xFFBFDBFE)
 )
 
 private val SamudraDarkColors = EditorialDarkColors.copy(
@@ -127,13 +180,16 @@ private val SamudraDarkColors = EditorialDarkColors.copy(
     surface = Color(0xFF121B2B),
     surfaceVariant = Color(0xFF1C2940),
     border = Color(0xFF2A3B59),
-    invertedSurface = Color(0xFFDBEAFE),
-    onInvertedPrimary = Color(0xFF0F1E38),
-    onInvertedSecondary = Color(0xFF37527A),
+    invertedSurface = Color(0xFF172B54),
+    onInvertedPrimary = Color(0xFFEFF6FF),
+    onInvertedSecondary = Color(0xFFBFDBFE),
     textPrimary = Color(0xFFEFF6FF),
     textSecondary = Color(0xFF9AB0CE),
     accent = Color(0xFF93C5FD),
-    onAccent = Color(0xFF0B182E)
+    onAccent = Color(0xFF0B182E),
+    heroStart = Color(0xFF1E3A8A),
+    heroEnd = Color(0xFF2563EB),
+    glowTop = Color(0xFF1E3A8A)
 )
 
 private val SenjaLightColors = EditorialLightColors.copy(
@@ -146,7 +202,10 @@ private val SenjaLightColors = EditorialLightColors.copy(
     textPrimary = Color(0xFF241612),
     textSecondary = Color(0xFF634B43),
     accent = Color(0xFF9A3412),
-    onAccent = Color(0xFFFFFFFF)
+    onAccent = Color(0xFFFFFFFF),
+    heroStart = Color(0xFF7C2D12),
+    heroEnd = Color(0xFF9A3412),
+    glowTop = Color(0xFFFED7AA)
 )
 
 private val SenjaDarkColors = EditorialDarkColors.copy(
@@ -154,17 +213,21 @@ private val SenjaDarkColors = EditorialDarkColors.copy(
     surface = Color(0xFF1E1512),
     surfaceVariant = Color(0xFF2C201C),
     border = Color(0xFF3E2E28),
-    invertedSurface = Color(0xFFFFEDD5),
-    onInvertedPrimary = Color(0xFF29140B),
-    onInvertedSecondary = Color(0xFF694638),
+    invertedSurface = Color(0xFF431C10),
+    onInvertedPrimary = Color(0xFFFFF7F2),
+    onInvertedSecondary = Color(0xFFFED7AA),
     textPrimary = Color(0xFFFFF7F2),
     textSecondary = Color(0xFFC4AAA0),
     accent = Color(0xFFFDBA74),
-    onAccent = Color(0xFF24120A)
+    onAccent = Color(0xFF24120A),
+    heroStart = Color(0xFF7C2D12),
+    heroEnd = Color(0xFFC2410C),
+    glowTop = Color(0xFF7C2D12)
 )
 
 fun resolvePocketColors(preset: AppThemePreset, darkTheme: Boolean): PocketColors {
     return when (preset) {
+        AppThemePreset.VIOLET -> if (darkTheme) VioletDarkColors else VioletLightColors
         AppThemePreset.MONOKROM -> if (darkTheme) EditorialDarkColors else EditorialLightColors
         AppThemePreset.MATCHA -> if (darkTheme) MatchaDarkColors else MatchaLightColors
         AppThemePreset.SAMUDRA -> if (darkTheme) SamudraDarkColors else SamudraLightColors
@@ -172,7 +235,7 @@ fun resolvePocketColors(preset: AppThemePreset, darkTheme: Boolean): PocketColor
     }
 }
 
-val LocalPocketColors = staticCompositionLocalOf { EditorialLightColors }
+val LocalPocketColors = staticCompositionLocalOf { VioletDarkColors }
 
 private val PocketTypography = Typography(
     displaySmall = TextStyle(
@@ -225,7 +288,8 @@ private val PocketTypography = Typography(
 @Composable
 fun PocketCareTheme(
     darkTheme: Boolean,
-    themePreset: AppThemePreset = AppThemePreset.MONOKROM,
+    themePreset: AppThemePreset = AppThemePreset.VIOLET,
+    appLanguage: AppLanguage = AppLanguage.ID,
     content: @Composable () -> Unit
 ) {
     val palette = resolvePocketColors(themePreset, darkTheme)
@@ -263,7 +327,7 @@ fun PocketCareTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 window.statusBarColor = palette.bg.toArgb()
-                window.navigationBarColor = palette.surface.toArgb()
+                window.navigationBarColor = palette.bg.toArgb()
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !darkTheme
                 controller.isAppearanceLightNavigationBars = !darkTheme
@@ -271,7 +335,10 @@ fun PocketCareTheme(
         }
     }
 
-    CompositionLocalProvider(LocalPocketColors provides palette) {
+    CompositionLocalProvider(
+        LocalPocketColors provides palette,
+        LocalAppLang provides appLanguage
+    ) {
         MaterialTheme(
             colorScheme = materialColors,
             typography = PocketTypography,

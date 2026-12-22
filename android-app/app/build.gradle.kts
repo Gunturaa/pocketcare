@@ -12,8 +12,8 @@ android {
         applicationId = "com.gunturaa.pocketcare"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "2.3.1"
+        versionCode = 16
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -48,12 +48,28 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
             """.trimIndent()
         )
         createMealTable(db)
+        createWeightTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             createMealTable(db)
         }
+        if (oldVersion < 3) {
+            createWeightTable(db)
+        }
+    }
+
+    private fun createWeightTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS weight_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date_iso TEXT NOT NULL,
+                weight_kg REAL NOT NULL
+            )
+            """.trimIndent()
+        )
     }
 
     private fun createMealTable(db: SQLiteDatabase) {
@@ -293,8 +309,34 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         writableDatabase.delete("meal_entries", "id = ?", arrayOf(id))
     }
 
+    fun insertWeightLog(dateIso: String, weightKg: Float) {
+        writableDatabase.delete("weight_logs", "date_iso = ?", arrayOf(dateIso))
+        val cv = ContentValues().apply {
+            put("date_iso", dateIso)
+            put("weight_kg", weightKg)
+        }
+        writableDatabase.insert("weight_logs", null, cv)
+    }
+
+    fun listWeightLogs(limit: Int = 14): List<WeightLogEntry> {
+        val list = mutableListOf<WeightLogEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id, date_iso, weight_kg FROM weight_logs ORDER BY date_iso ASC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                list += WeightLogEntry(
+                    id = c.getLong(0),
+                    dateIso = c.getString(1),
+                    weightKg = c.getFloat(2)
+                )
+            }
+        }
+        return list
+    }
+
     companion object {
         private const val DB_NAME = "pocketcare.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }

@@ -1,7 +1,10 @@
 package com.gunturaa.pocketcare.core
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import androidx.core.content.ContextCompat
+import com.gunturaa.pocketcare.service.MusicPlaybackService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,7 +12,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 
 data class NowPlayingState(
     val isPlaying: Boolean = false,
@@ -17,14 +19,13 @@ data class NowPlayingState(
     val isLoading: Boolean = false,
     val title: String = "",
     val videoId: String = "",
-    val playCommandSeq: Long = 0L
+    val sleepTimerMinutes: Int = 0
 )
 
 /**
- * In-app YouTube background audio controller.
- * Resolves the exact YouTube videoId with a Desktop User-Agent and drives PocketCare's
- * embedded WebView audio host so music plays directly from the phone speaker without
- * ever launching the external YouTube app.
+ * Background YouTube audio controller backed by MusicPlaybackService.
+ * Keeps playing smoothly when returning to the home screen or switching apps,
+ * with controls in both the in-app persistent mini-player and Android notification bar.
  */
 object BackgroundMusicPlayer {
 
@@ -38,11 +39,6 @@ object BackgroundMusicPlayer {
         .followRedirects(true)
         .build()
 
-    private val seqCounter = AtomicLong(0L)
-
-    @Volatile
-    var onWebViewCommand: ((String) -> Unit)? = null
-
     private val _nowPlaying = MutableStateFlow(NowPlayingState())
     val nowPlaying: StateFlow<NowPlayingState> = _nowPlaying.asStateFlow()
 
@@ -51,17 +47,46 @@ object BackgroundMusicPlayer {
         return st.isPlaying || st.isPaused || st.isLoading
     }
 
-    /**
-     * Resolves a YouTube videoId and starts in-app speaker playback without opening YouTube app.
-     */
+    fun syncStateFromService(
+        isPlaying: Boolean,
+        isPaused: Boolean,
+        isLoading: Boolean,
+        title: String,
+        videoId: String,
+        sleepTimerMinutes: Int = _nowPlaying.value.sleepTimerMinutes
+    ) {
+        _nowPlaying.value = NowPlayingState(
+            isPlaying = isPlaying,
+            isPaused = isPaused,
+            isLoading = isLoading,
+            title = title,
+            videoId = videoId,
+            sleepTimerMinutes = if (!isPlaying && !isPaused && !isLoading) 0 else sleepTimerMinutes
+        )
+    }
+
+    fun setSleepTimer(context: Context, minutes: Int): String {
+        val appCtx = context.applicationContext
+        val intent = Intent(appCtx, MusicPlaybackService::class.java).apply {
+            action = MusicPlaybackService.ACTION_SET_SLEEP_TIMER
+            putExtra(MusicPlaybackService.EXTRA_SLEEP_MINUTES, minutes)
+        }
+        try {
+            appCtx.startService(intent)
+        } catch (_: Exception) {
+        }
+        return if (minutes <= 0) "Sleep timer musik dimatikan." else "Musik otomatis berhenti dalam $minutes menit."
+    }
+
     fun playFromYouTube(context: Context, query: String): Triple<Boolean, String, String?> {
         val cleaned = query.trim()
         if (cleaned.isBlank()) {
             return Triple(false, "Judul lagu kosong.", null)
         }
 
-        AndroidMediaController.ensureMediaAudioReady(context)
-        _nowPlaying.value = _nowPlaying.value.copy(isLoading = true, title = cleaned)
+        val appCtx = context.applicationContext
+        AndroidMediaController.ensureMediaAudioReady(appCtx)
+        _nowPlaying.value = NowPlayingState(isLoading = true, title = cleaned)
 
         val videoId = resolveFirstVideoId(cleaned)
         if (videoId == null) {
@@ -70,35 +95,45 @@ object BackgroundMusicPlayer {
         }
 
         val resolvedTitle = resolveVideoTitle(videoId)?.ifBlank { cleaned } ?: cleaned
-        val seq = seqCounter.incrementAndGet()
-        _nowPlaying.value = NowPlayingState(
-            isPlaying = true,
-            isPaused = false,
-            isLoading = false,
-            title = resolvedTitle,
-            videoId = videoId,
-            playCommandSeq = seq
-        )
-        return Triple(true, "Memutar \"$resolvedTitle\" langsung di speaker HP.", videoId)
+        val playIntent = Intent(appCtx, MusicPlaybackService::class.java).apply {
+            action = MusicPlaybackService.ACTION_PLAY
+            putExtra(MusicPlaybackService.EXTRA_VIDEO_ID, videoId)
+            putExtra(MusicPlaybackService.EXTRA_TITLE, resolvedTitle)
+        }
+        try {
+            ContextCompat.startForegroundService(appCtx, playIntent)
+        } catch (e: Exception) {
+            _nowPlaying.value = NowPlayingState()
+            return Triple(false, "Gagal memulai pemutar latar belakang: ${e.message}", videoId)
+        }
+
+        return Triple(true, "Memutar \"$resolvedTitle\" di latar belakang (speaker HP).", videoId)
     }
 
-    fun togglePlayPause(): String {
+    fun togglePlayPause(context: Context): String {
         val cur = _nowPlaying.value
         if (cur.videoId.isBlank()) return "Tidak ada lagu yang sedang diputar."
-        return if (cur.isPlaying) {
-            _nowPlaying.value = cur.copy(isPlaying = false, isPaused = true)
-            onWebViewCommand?.invoke("PAUSE")
-            "Musik dijeda."
-        } else {
-            _nowPlaying.value = cur.copy(isPlaying = true, isPaused = false)
-            onWebViewCommand?.invoke("PLAY")
-            "Musik dilanjutkan."
+        val appCtx = context.applicationContext
+        val intent = Intent(appCtx, MusicPlaybackService::class.java).apply {
+            action = MusicPlaybackService.ACTION_TOGGLE_PAUSE
         }
+        try {
+            appCtx.startService(intent)
+        } catch (_: Exception) {
+        }
+        return if (cur.isPlaying) "Musik dijeda." else "Musik dilanjutkan."
     }
 
-    fun stop(): String {
+    fun stop(context: Context): String {
+        val appCtx = context.applicationContext
+        val intent = Intent(appCtx, MusicPlaybackService::class.java).apply {
+            action = MusicPlaybackService.ACTION_STOP
+        }
+        try {
+            appCtx.startService(intent)
+        } catch (_: Exception) {
+        }
         _nowPlaying.value = NowPlayingState()
-        onWebViewCommand?.invoke("STOP")
         return "Musik dihentikan."
     }
 

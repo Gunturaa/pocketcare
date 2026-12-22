@@ -331,6 +331,45 @@ fun StateNoticeCard(
 }
 
 @Composable
+fun EyeToggleIcon(
+    hidden: Boolean,
+    color: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = Stroke(width = w * 0.10f, cap = StrokeCap.Round)
+            val eyePath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.08f, h * 0.5f)
+                quadraticTo(w * 0.5f, h * 0.12f, w * 0.92f, h * 0.5f)
+                quadraticTo(w * 0.5f, h * 0.88f, w * 0.08f, h * 0.5f)
+                close()
+            }
+            drawPath(eyePath, color = color, style = stroke)
+            drawCircle(color = color, radius = w * 0.13f, center = Offset(w * 0.5f, h * 0.5f))
+            if (hidden) {
+                drawLine(
+                    color = color,
+                    start = Offset(w * 0.16f, h * 0.84f),
+                    end = Offset(w * 0.84f, h * 0.16f),
+                    strokeWidth = w * 0.11f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun TabGlyph(
     tab: AppTab,
     color: Color,

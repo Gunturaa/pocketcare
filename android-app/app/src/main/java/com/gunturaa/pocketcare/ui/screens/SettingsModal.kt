@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.gunturaa.pocketcare.core.AppUpdater
+import com.gunturaa.pocketcare.data.AppLanguage
 import com.gunturaa.pocketcare.data.AppThemePreset
 import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.CloudConfig
@@ -49,11 +50,14 @@ import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
+import com.gunturaa.pocketcare.ui.theme.tr
 
 @Composable
 fun SettingsModal(
     state: PocketUiState,
     onDismiss: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onSaveUserName: (String) -> Unit,
     onSelectThemePreset: (AppThemePreset) -> Unit,
     onSelectPitaStyle: (PitaAvatarStyle) -> Unit,
     onSelectPitaColor: (PitaAvatarColor) -> Unit,
@@ -76,6 +80,7 @@ fun SettingsModal(
     onDownloadUpdate: () -> Unit
 ) {
     val colors = LocalPocketColors.current
+    var userNameInput by remember(state.userName) { mutableStateOf(state.userName) }
     var gasUrl by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.gasUrl) }
     var apiToken by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.apiToken) }
     var deviceName by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.deviceName) }
@@ -111,19 +116,68 @@ fun SettingsModal(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Pengaturan",
+                        text = tr("Pengaturan", "Settings"),
                         style = MaterialTheme.typography.headlineSmall,
                         color = colors.textPrimary
                     )
                     TextButton(onClick = onDismiss) {
-                        Text("Tutup", color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Tutup", "Close"), color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
                 HorizontalDivider(color = colors.border)
 
-                // 0. Theme & 3D Pita Character Customizer
-                Text("Tema & Karakter 3D Pita", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                // 0. Language & Profile
+                Text(tr("Bahasa & Profil", "Language & Profile"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                PocketCard(radius = 20.dp, padding = 14.dp) {
+                    Text(tr("Bahasa Aplikasi", "App Language"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (lang in AppLanguage.entries) {
+                            if (state.appLanguage == lang) {
+                                PrimaryActionButton(
+                                    text = lang.label,
+                                    onClick = {},
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                SecondaryActionButton(
+                                    text = lang.label,
+                                    onClick = { onSelectLanguage(lang) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text(tr("Nama Panggilan (Sapaan Beranda)", "Nickname (Home Greeting)"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = userNameInput,
+                            onValueChange = { userNameInput = it },
+                            placeholder = { Text("Guntur") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PrimaryActionButton(
+                            text = tr("Simpan", "Save"),
+                            onClick = { onSaveUserName(userNameInput) }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(2.dp))
+
+                // 1. Theme & 3D Pita Character Customizer
+                Text(tr("Tema & Karakter 3D Pita", "Theme & 3D Pita Character"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 PocketCard(radius = 20.dp, padding = 14.dp) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         XiaozhiMascot(
@@ -135,7 +189,7 @@ fun SettingsModal(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("Tema Tampilan", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Text(tr("Tema Tampilan", "Color Theme"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
@@ -153,7 +207,7 @@ fun SettingsModal(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    Text("Bentuk 3D Pita", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Text(tr("Bentuk 3D Pita", "3D Pita Shape"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
@@ -171,7 +225,7 @@ fun SettingsModal(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    Text("Warna Karakter Pita", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    Text(tr("Warna Karakter Pita", "Pita Accent Color"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                     Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
@@ -193,23 +247,27 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                // 1. Centralized Automation Modules
-                Text("Modul Otomasi", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                // 2. Centralized Automation Modules
+                Text(tr("Modul Otomasi", "Automation Modules"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 SettingSwitchRow(
-                    title = "Catat Keuangan Otomatis",
-                    subtitle = "Baca notifikasi BCA, BRI, DANA, GoPay, OVO",
+                    title = tr("Catat Keuangan Otomatis", "Auto Expense Tracking"),
+                    subtitle = tr("Baca notifikasi BCA, BRI, DANA, GoPay, OVO", "Read BCA, BRI, DANA, GoPay, OVO alerts"),
                     checked = auto.financeListenerEnabled,
                     onCheckedChange = { onUpdateAutomation(auto.copy(financeListenerEnabled = it)) }
                 )
                 SettingSwitchRow(
                     title = "Phishing & APK Guard",
-                    subtitle = if (state.securityAlerts.isEmpty()) "Deteksi tautan/APK berbahaya" else "${state.securityAlerts.size} peringatan tercatat",
+                    subtitle = if (state.securityAlerts.isEmpty()) {
+                        tr("Deteksi tautan/APK berbahaya", "Detect suspicious links or APKs")
+                    } else {
+                        tr("${state.securityAlerts.size} peringatan tercatat", "${state.securityAlerts.size} alerts logged")
+                    },
                     checked = auto.phishingGuardEnabled,
                     onCheckedChange = { onUpdateAutomation(auto.copy(phishingGuardEnabled = it)) }
                 )
                 SettingSwitchRow(
-                    title = "Pengingat RAM Menipis",
-                    subtitle = "Batas peringatan: ${auto.lowRamThresholdMb} MB",
+                    title = tr("Pengingat RAM Menipis", "Low RAM Alert"),
+                    subtitle = tr("Batas peringatan: ${auto.lowRamThresholdMb} MB", "Alert threshold: ${auto.lowRamThresholdMb} MB"),
                     checked = auto.lowRamAlertEnabled,
                     onCheckedChange = { onUpdateAutomation(auto.copy(lowRamAlertEnabled = it)) }
                 )
@@ -231,14 +289,14 @@ fun SettingsModal(
                     }
                 }
                 SettingSwitchRow(
-                    title = "Sinkronisasi Wi-Fi Saja",
-                    subtitle = "Hemat kuota seluler saat sinkron Sheets",
+                    title = tr("Sinkronisasi Wi-Fi Saja", "Wi-Fi Only Sync"),
+                    subtitle = tr("Hemat kuota seluler saat sinkron Sheets", "Save mobile data when syncing Sheets"),
                     checked = auto.wifiOnlySync,
                     onCheckedChange = { onUpdateAutomation(auto.copy(wifiOnlySync = it)) }
                 )
                 SettingSwitchRow(
-                    title = "Pengingat Bersih Harian",
-                    subtitle = "Ingatkan pemindaian memori berkala",
+                    title = tr("Pengingat Bersih Harian", "Daily Cleanup Reminder"),
+                    subtitle = tr("Ingatkan pemindaian memori berkala", "Remind to scan storage periodically"),
                     checked = auto.dailyCleanupReminder,
                     onCheckedChange = { onUpdateAutomation(auto.copy(dailyCleanupReminder = it)) }
                 )
@@ -247,8 +305,8 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                // 2. Asisten Pita & Widget
-                Text("Asisten Pita & Widget", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                // 3. Asisten Pita & Widget
+                Text(tr("Asisten Pita & Widget", "Pita Assistant & Widget"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 Text(
                     text = "Device ID: ${state.xiaozhiConfig.deviceId}",
                     fontFamily = FontFamily.Monospace,
@@ -256,8 +314,8 @@ fun SettingsModal(
                     color = colors.textSecondary
                 )
                 SettingSwitchRow(
-                    title = "Mode Hands-Free (Auto Dengar)",
-                    subtitle = "Otomatis dengar lagi setelah Pita selesai bicara",
+                    title = tr("Mode Hands-Free (Auto Dengar)", "Hands-Free Mode (Auto Listen)"),
+                    subtitle = tr("Otomatis dengar lagi setelah Pita selesai bicara", "Listen automatically after Pita finishes speaking"),
                     checked = state.autoListenEnabled,
                     onCheckedChange = { onToggleAutoListen() }
                 )
@@ -271,12 +329,12 @@ fun SettingsModal(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryActionButton(
-                        text = "Pasang Widget",
+                        text = tr("Pasang Widget", "Pin Widget"),
                         onClick = onPinWidget,
                         modifier = Modifier.weight(1f)
                     )
                     PrimaryActionButton(
-                        text = "Cek & Sambung",
+                        text = tr("Cek & Sambung", "Check & Connect"),
                         onClick = {
                             onSaveXiaozhiOtaUrl(xiaozhiOtaUrl)
                             onDismiss()
@@ -290,7 +348,7 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                // 3. Google Apps Script Cloud
+                // 4. Google Apps Script Cloud
                 Text("Google Apps Script Cloud", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 OutlinedTextField(
                     value = gasUrl,
@@ -310,7 +368,7 @@ fun SettingsModal(
                 OutlinedTextField(
                     value = deviceName,
                     onValueChange = { deviceName = it },
-                    label = { Text("Nama Perangkat") },
+                    label = { Text(tr("Nama Perangkat", "Device Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -323,13 +381,13 @@ fun SettingsModal(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryActionButton(
-                        text = if (state.isTestingCloud) "Menguji..." else "Tes Cloud",
+                        text = if (state.isTestingCloud) tr("Menguji...", "Testing...") else tr("Tes Cloud", "Test Cloud"),
                         onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
                         enabled = !state.isTestingCloud,
                         modifier = Modifier.weight(1f)
                     )
                     PrimaryActionButton(
-                        text = "Simpan",
+                        text = tr("Simpan", "Save"),
                         onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) },
                         modifier = Modifier.weight(1f)
                     )
@@ -339,7 +397,7 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                // 4. Laptop Linux Mint
+                // 5. Laptop Linux Mint
                 Text("Laptop Linux Mint", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 OutlinedTextField(
                     value = linuxUrl,
@@ -365,13 +423,13 @@ fun SettingsModal(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryActionButton(
-                        text = if (state.isTestingLinux) "Menguji..." else "Tes Laptop",
+                        text = if (state.isTestingLinux) tr("Menguji...", "Testing...") else tr("Tes Laptop", "Test Laptop"),
                         onClick = { onTestLinuxConnection(LinuxAgentConfig(linuxUrl, linuxToken)) },
                         enabled = !state.isTestingLinux,
                         modifier = Modifier.weight(1f)
                     )
                     PrimaryActionButton(
-                        text = "Simpan",
+                        text = tr("Simpan", "Save"),
                         onClick = { onSaveLinuxConfig(LinuxAgentConfig(linuxUrl, linuxToken)) },
                         modifier = Modifier.weight(1f)
                     )
@@ -381,35 +439,35 @@ fun SettingsModal(
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                // 5. System Permissions
-                Text("Izin Sistem Android", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                PermissionRow("Mikrofon (Xiaozhi Suara)", state.permissions.recordAudio, onRequestRecordAudio)
-                PermissionRow("Penyimpanan (Cleaner & Drive)", state.permissions.storageAccess, onOpenStoragePermission)
-                PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
-                PermissionRow("Akses Notifikasi (Saldo & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
-                PermissionRow("Aksesibilitas (Auto-Hibernate)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
-                PermissionRow("Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
+                // 6. System Permissions
+                Text(tr("Izin Sistem Android", "Android System Permissions"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                PermissionRow(tr("Mikrofon (Pita Suara)", "Microphone (Pita Voice)"), state.permissions.recordAudio, onRequestRecordAudio)
+                PermissionRow(tr("Penyimpanan (Cleaner & Drive)", "Storage (Cleaner & Drive)"), state.permissions.storageAccess, onOpenStoragePermission)
+                PermissionRow(tr("Akses Penggunaan (RAM Guard)", "Usage Access (RAM Guard)"), state.permissions.usageStatsAccess, onOpenUsageAccess)
+                PermissionRow(tr("Akses Notifikasi (Saldo & Phishing)", "Notification Access (Finance & Guard)"), state.permissions.notificationListener, onOpenNotificationAccess)
+                PermissionRow(tr("Aksesibilitas (Auto-Hibernate)", "Accessibility (Auto-Hibernate)"), state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
+                PermissionRow(tr("Notifikasi Peringatan", "Alert Notifications"), state.permissions.postNotifications, onRequestPostNotification)
 
                 Spacer(Modifier.height(2.dp))
                 HorizontalDivider(color = colors.border)
                 Spacer(Modifier.height(2.dp))
 
-                // 6. In-App Auto-Updater
-                Text("Pembaruan Aplikasi", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                // 7. In-App Auto-Updater
+                Text(tr("Pembaruan Aplikasi", "App Updates"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                 val cleanVer = AppUpdater.normalizeVersion(state.appVersionName)
                 val upd = state.availableUpdate
                 Text(
                     text = when {
-                        state.isDownloadingUpdate -> "Mengunduh v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)..."
-                        upd != null && upd.isNewer -> "Versi terpasang: v$cleanVer · Tersedia v${upd.latestVersion}"
-                        else -> "Versi terpasang: v$cleanVer (terbaru)"
+                        state.isDownloadingUpdate -> tr("Mengunduh v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)...", "Downloading v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)...")
+                        upd != null && upd.isNewer -> tr("Versi terpasang: v$cleanVer · Tersedia v${upd.latestVersion}", "Installed: v$cleanVer · Available v${upd.latestVersion}")
+                        else -> tr("Versi terpasang: v$cleanVer (terbaru)", "Installed: v$cleanVer (up to date)")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryActionButton(
-                        text = if (state.isCheckingUpdate) "Memeriksa..." else "Cek Update",
+                        text = if (state.isCheckingUpdate) tr("Memeriksa...", "Checking...") else tr("Cek Update", "Check Update"),
                         enabled = !state.isCheckingUpdate && !state.isDownloadingUpdate,
                         onClick = onCheckUpdate,
                         modifier = Modifier.weight(1f)
@@ -461,10 +519,10 @@ private fun PermissionRow(label: String, granted: Boolean, onOpen: () -> Unit) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         if (granted) {
-            StatusTag(label = "Aktif", kind = StampKind.SUCCESS)
+            StatusTag(label = tr("Aktif", "Active"), kind = StampKind.SUCCESS)
         } else {
             TextButton(onClick = onOpen) {
-                Text("Aktifkan", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                Text(tr("Aktifkan", "Enable"), color = colors.textPrimary, fontWeight = FontWeight.Bold)
             }
         }
     }

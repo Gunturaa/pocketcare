@@ -32,6 +32,7 @@ import com.gunturaa.pocketcare.ui.components.SectionHeader
 import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
+import com.gunturaa.pocketcare.ui.theme.tr
 
 @Composable
 fun LaptopScreen(
@@ -61,12 +62,12 @@ fun LaptopScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Laptop Linux",
+                        text = tr("Laptop Linux", "Linux Laptop"),
                         style = MaterialTheme.typography.headlineSmall,
                         color = colors.onInvertedPrimary
                     )
                     StatusTag(
-                        label = if (connected) "Siap" else "Belum diatur",
+                        label = if (connected) tr("Siap", "Ready") else tr("Belum diatur", "Not set"),
                         kind = if (connected) StampKind.SUCCESS else StampKind.WARNING
                     )
                 }
@@ -77,21 +78,21 @@ fun LaptopScreen(
                 ) {
                     if (connected) {
                         PrimaryActionButton(
-                            text = if (busy) "Memproses..." else "Cek Status",
+                            text = if (busy) tr("Memproses...", "Working...") else tr("Cek Status", "Check Status"),
                             onInverted = true,
                             enabled = !busy,
                             onClick = { onTriggerLaptopAction("system_status", emptyMap()) },
                             modifier = Modifier.weight(1.2f)
                         )
                         SecondaryActionButton(
-                            text = "Atur",
+                            text = tr("Atur", "Settings"),
                             onInverted = true,
                             onClick = onOpenSettings,
                             modifier = Modifier.weight(0.8f)
                         )
                     } else {
                         PrimaryActionButton(
-                            text = "Hubungkan Laptop di Atur",
+                            text = tr("Hubungkan Laptop di Atur", "Connect Laptop in Settings"),
                             onInverted = true,
                             onClick = onOpenSettings,
                             modifier = Modifier.fillMaxWidth()
@@ -103,14 +104,14 @@ fun LaptopScreen(
 
         // Music & Volume Control Card
         item {
-            SectionHeader(title = "Musik & Volume")
+            SectionHeader(title = tr("Musik & Volume", "Music & Volume"))
         }
         item {
             PocketCard(radius = 20.dp, padding = 16.dp) {
                 OutlinedTextField(
                     value = musicQuery,
                     onValueChange = { musicQuery = it },
-                    placeholder = { Text("Judul lagu untuk YouTube / Spotify...") },
+                    placeholder = { Text(tr("Judul lagu untuk YouTube / Spotify...", "Song title for YouTube / Spotify...")) },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -178,7 +179,7 @@ fun LaptopScreen(
 
         // Quick Remote Actions
         item {
-            SectionHeader(title = "Kontrol Cepat")
+            SectionHeader(title = tr("Kontrol Cepat", "Quick Controls"))
         }
         item {
             PocketCard(radius = 20.dp, padding = 16.dp) {
@@ -191,7 +192,7 @@ fun LaptopScreen(
                             modifier = Modifier.weight(1f)
                         )
                         SecondaryActionButton(
-                            text = "Kunci Layar",
+                            text = tr("Kunci Layar", "Lock Screen"),
                             enabled = !busy,
                             onClick = { onTriggerLaptopAction("lock_screen", emptyMap()) },
                             modifier = Modifier.weight(1f)
@@ -199,13 +200,13 @@ fun LaptopScreen(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SecondaryActionButton(
-                            text = "Slide Mundur",
+                            text = tr("Slide Mundur", "Prev Slide"),
                             enabled = !busy,
                             onClick = { onTriggerLaptopAction("slide_prev", emptyMap()) },
                             modifier = Modifier.weight(1f)
                         )
                         SecondaryActionButton(
-                            text = "Slide Maju",
+                            text = tr("Slide Maju", "Next Slide"),
                             enabled = !busy,
                             onClick = { onTriggerLaptopAction("slide_next", emptyMap()) },
                             modifier = Modifier.weight(1f)
@@ -232,7 +233,7 @@ fun LaptopScreen(
                         )
                     }
                     SecondaryActionButton(
-                        text = "Boss Key (Mute & Kunci)",
+                        text = tr("Boss Key (Mute & Kunci)", "Boss Key (Mute & Lock)"),
                         danger = true,
                         enabled = !busy,
                         onClick = { onTriggerLaptopAction("boss_key", emptyMap()) },
@@ -244,19 +245,19 @@ fun LaptopScreen(
 
         // Clipboard & File Transfer
         item {
-            SectionHeader(title = "Clipboard & File")
+            SectionHeader(title = tr("Clipboard & File", "Clipboard & Files"))
         }
         item {
             PocketCard(radius = 20.dp, padding = 16.dp) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryActionButton(
-                        text = "HP -> Laptop",
+                        text = tr("HP -> Laptop", "Phone -> Laptop"),
                         enabled = !busy,
                         onClick = onPushClipboard,
                         modifier = Modifier.weight(1f)
                     )
                     SecondaryActionButton(
-                        text = "Laptop -> HP",
+                        text = tr("Laptop -> HP", "Laptop -> Phone"),
                         enabled = !busy,
                         onClick = onPullClipboard,
                         modifier = Modifier.weight(1f)
@@ -264,7 +265,7 @@ fun LaptopScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 PrimaryActionButton(
-                    text = "Kirim File ke Laptop",
+                    text = tr("Kirim File ke Laptop", "Send File to Laptop"),
                     enabled = !busy,
                     onClick = onPickFileForLaptop,
                     modifier = Modifier.fillMaxWidth()

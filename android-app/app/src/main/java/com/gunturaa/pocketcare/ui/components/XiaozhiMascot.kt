@@ -96,6 +96,7 @@ fun XiaozhiMascot(
 
     val baseBodyColor = when {
         avatarColor != PitaAvatarColor.AUTO -> Color(avatarColor.hex)
+        avatarStyle == PitaAvatarStyle.ROBOT -> Color(0xFFEFF2FA)
         inverted && !colors.isDark -> Color(0xFFFAF9F6)
         inverted && colors.isDark -> Color(0xFF111113)
         colors.isDark -> colors.accent
@@ -103,8 +104,8 @@ fun XiaozhiMascot(
     }
     val isLightBody = (baseBodyColor.red * 0.299f + baseBodyColor.green * 0.587f + baseBodyColor.blue * 0.114f) > 0.62f
     val eyeColor = if (isLightBody) Color(0xFF111113) else Color(0xFFFFFFFF)
-    val highlightColor = lerp(baseBodyColor, Color.White, if (isLightBody) 0.55f else 0.36f)
-    val shadowBodyColor = lerp(baseBodyColor, Color.Black, if (isLightBody) 0.24f else 0.45f)
+    val highlightColor = lerp(baseBodyColor, Color.White, if (isLightBody) 0.72f else 0.36f)
+    val shadowBodyColor = lerp(baseBodyColor, if (avatarStyle == PitaAvatarStyle.ROBOT) Color(0xFF7B86B8) else Color.Black, if (isLightBody) 0.35f else 0.45f)
 
     var blinking by remember { mutableStateOf(false) }
     LaunchedEffect(mood) {
@@ -247,7 +248,7 @@ fun XiaozhiMascot(
                     PitaAvatarStyle.CAT -> h * 0.56f
                     PitaAvatarStyle.DROPLET -> h * 0.59f
                 } + eyeShiftY
-                val effectiveEyeColor = if (avatarStyle == PitaAvatarStyle.ROBOT) Color(0xFF67E8F9) else eyeColor
+                val effectiveEyeColor = if (avatarStyle == PitaAvatarStyle.ROBOT) Color(0xFFFFFFFF) else eyeColor
                 val leftX = cx - w * 0.115f + eyeShiftX
                 val rightX = cx + w * 0.115f + eyeShiftX
                 val capW = w * 0.088f
@@ -309,37 +310,74 @@ private fun DrawScope.draw3dCatBody(w: Float, h: Float, cx: Float, brush: Brush,
 }
 
 private fun DrawScope.draw3dRobotBody(w: Float, h: Float, cx: Float, brush: Brush, accent: Color) {
-    // Glowing antenna
+    val antennaTint = lerp(accent, Color.White, 0.35f)
+    // Twin angled antennas like the 3D AI companion reference
     drawLine(
-        color = accent,
-        start = Offset(cx, h * 0.14f),
-        end = Offset(cx, h * 0.27f),
-        strokeWidth = w * 0.055f,
+        color = antennaTint,
+        start = Offset(cx - w * 0.22f, h * 0.16f),
+        end = Offset(cx - w * 0.14f, h * 0.28f),
+        strokeWidth = w * 0.04f,
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = antennaTint,
+        start = Offset(cx + w * 0.22f, h * 0.16f),
+        end = Offset(cx + w * 0.14f, h * 0.28f),
+        strokeWidth = w * 0.04f,
         cap = StrokeCap.Round
     )
     drawCircle(
-        brush = Brush.radialGradient(listOf(Color.White, Color(0xFF38BDF8)), center = Offset(cx, h * 0.12f), radius = w * 0.08f),
-        radius = w * 0.065f,
-        center = Offset(cx, h * 0.12f)
+        brush = Brush.radialGradient(listOf(Color.White, Color(0xFFC4B5FD)), center = Offset(cx - w * 0.23f, h * 0.14f), radius = w * 0.07f),
+        radius = w * 0.052f,
+        center = Offset(cx - w * 0.23f, h * 0.14f)
     )
-    // 3D Rounded chassis
-    drawRoundRect(
+    drawCircle(
+        brush = Brush.radialGradient(listOf(Color.White, Color(0xFFC4B5FD)), center = Offset(cx + w * 0.23f, h * 0.14f), radius = w * 0.07f),
+        radius = w * 0.052f,
+        center = Offset(cx + w * 0.23f, h * 0.14f)
+    )
+
+    // 3D Headphone ear pods on left & right
+    drawOval(
         brush = brush,
-        topLeft = Offset(cx - w * 0.35f, h * 0.25f),
-        size = Size(w * 0.70f, h * 0.59f),
-        cornerRadius = CornerRadius(w * 0.22f, w * 0.22f)
+        topLeft = Offset(cx - w * 0.43f, h * 0.44f),
+        size = Size(w * 0.13f, h * 0.22f)
     )
-    // Glossy dark glass visor
+    drawOval(
+        brush = brush,
+        topLeft = Offset(cx + w * 0.30f, h * 0.44f),
+        size = Size(w * 0.13f, h * 0.22f)
+    )
+
+    // Sculpted 3D rounded pearl head
+    drawOval(
+        brush = brush,
+        topLeft = Offset(cx - w * 0.37f, h * 0.24f),
+        size = Size(w * 0.74f, h * 0.60f)
+    )
+    // Soft top glossy dome highlight
+    drawOval(
+        color = Color.White.copy(alpha = 0.55f),
+        topLeft = Offset(cx - w * 0.18f, h * 0.27f),
+        size = Size(w * 0.32f, h * 0.07f)
+    )
+
+    // Deep glossy curved obsidian glass visor
     drawRoundRect(
-        color = Color(0xFF0B1120),
-        topLeft = Offset(cx - w * 0.27f, h * 0.38f),
+        brush = Brush.verticalGradient(
+            listOf(Color(0xFF141226), Color(0xFF07070F)),
+            startY = h * 0.38f,
+            endY = h * 0.72f
+        ),
+        topLeft = Offset(cx - w * 0.27f, h * 0.39f),
         size = Size(w * 0.54f, h * 0.32f),
-        cornerRadius = CornerRadius(w * 0.12f, w * 0.12f)
+        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f)
     )
+    // Subtle curved glass sheen
     drawLine(
-        color = Color.White.copy(alpha = 0.22f),
-        start = Offset(cx - w * 0.20f, h * 0.42f),
-        end = Offset(cx + w * 0.08f, h * 0.42f),
+        color = Color.White.copy(alpha = 0.26f),
+        start = Offset(cx - w * 0.17f, h * 0.43f),
+        end = Offset(cx + w * 0.07f, h * 0.43f),
         strokeWidth = w * 0.025f,
         cap = StrokeCap.Round
     )

@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
@@ -51,11 +52,17 @@
             </intent-filter>
         </activity>
 
-        <!-- Background Xiaozhi direct voice chat service triggered from Home Screen Widget -->
+        <!-- Background Pita direct voice chat service triggered from Home Screen Widget -->
         <service
             android:name=".service.XiaozhiVoiceService"
             android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
+
+        <!-- Background YouTube audio playback service (keeps playing on Home Screen & other apps) -->
+        <service
+            android:name=".service.MusicPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Auto-Finance & Phishing Guard listener -->
         <service

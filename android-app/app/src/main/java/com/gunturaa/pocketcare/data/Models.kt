@@ -1,11 +1,23 @@
 package com.gunturaa.pocketcare.data
 
-enum class AppTab(val label: String) {
-    HOME("Beranda"),
-    FINANCE("Keuangan"),
-    LAPTOP("Laptop"),
-    CHAT("Obrolan"),
-    DEVICE("Perangkat")
+enum class AppLanguage(val code: String, val label: String) {
+    ID("id", "Indonesia"),
+    EN("en", "English");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: ID
+    }
+}
+
+enum class AppTab(val label: String, val labelEn: String) {
+    HOME("Beranda", "Home"),
+    FINANCE("Keuangan", "Finance"),
+    LAPTOP("Laptop", "Laptop"),
+    CHAT("Obrolan", "Chat"),
+    DEVICE("Perangkat", "Device");
+
+    fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else label
 }
 
 enum class WalletKind(val label: String) {
@@ -190,6 +202,7 @@ data class XiaozhiConfig(
 )
 
 enum class AppThemePreset(val id: String, val label: String) {
+    VIOLET("VIOLET", "Violet Glow"),
     MONOKROM("MONOKROM", "Monokrom"),
     MATCHA("MATCHA", "Matcha"),
     SAMUDRA("SAMUDRA", "Samudra"),
@@ -197,7 +210,7 @@ enum class AppThemePreset(val id: String, val label: String) {
 
     companion object {
         fun fromId(id: String?): AppThemePreset =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: MONOKROM
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: VIOLET
     }
 }
 
@@ -261,7 +274,7 @@ data class BulkingProfile(
     val currentWeightKg: Float = 52f,
     val targetWeightKg: Float = 62f,
     val heightCm: Int = 170,
-    val dailyBudgetRp: Int = 30_000,
+    val dailyBudgetRp: Int = 50_000,
     val menuVariant: Int = 0
 )
 
@@ -274,4 +287,10 @@ data class MealEntry(
     val calories: Int,
     val proteinG: Int,
     val costRp: Long
+)
+
+data class WeightLogEntry(
+    val id: Long,
+    val dateIso: String,
+    val weightKg: Float
 )

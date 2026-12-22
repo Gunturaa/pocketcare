@@ -40,20 +40,30 @@ class PocketCareApp : Application() {
 
         val voiceChannel = NotificationChannel(
             CHANNEL_VOICE,
-            "Asisten Suara Xiaozhi",
+            "Asisten Suara Pita",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Sesi suara Xiaozhi langsung dari widget layar utama."
+            description = "Sesi suara Pita langsung dari widget layar utama."
+        }
+
+        val musicChannel = NotificationChannel(
+            CHANNEL_MUSIC,
+            "Pemutar Musik Pita",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Kontrol musik YouTube latar belakang (Pause / Lanjut / Stop)."
         }
 
         nm.createNotificationChannel(alertChannel)
         nm.createNotificationChannel(reminderChannel)
         nm.createNotificationChannel(voiceChannel)
+        nm.createNotificationChannel(musicChannel)
     }
 
     companion object {
         const val CHANNEL_ALERTS = "pocketcare_alerts"
         const val CHANNEL_REMINDERS = "pocketcare_reminders"
         const val CHANNEL_VOICE = "pocketcare_voice"
+        const val CHANNEL_MUSIC = "pocketcare_music"
     }
 }

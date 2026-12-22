@@ -7,20 +7,32 @@ class PocketCarePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("pocketcare_prefs", Context.MODE_PRIVATE)
 
     var isDarkTheme: Boolean
-        get() = prefs.getBoolean(KEY_DARK_THEME, false)
+        get() = prefs.getBoolean(KEY_DARK_THEME, true)
         set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
 
     var themePreset: AppThemePreset
-        get() = AppThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, AppThemePreset.MONOKROM.id))
+        get() = AppThemePreset.fromId(prefs.getString(KEY_THEME_PRESET, AppThemePreset.VIOLET.id))
         set(value) = prefs.edit().putString(KEY_THEME_PRESET, value.id).apply()
 
     var pitaStyle: PitaAvatarStyle
-        get() = PitaAvatarStyle.fromId(prefs.getString(KEY_PITA_STYLE, PitaAvatarStyle.DROPLET.id))
+        get() = PitaAvatarStyle.fromId(prefs.getString(KEY_PITA_STYLE, PitaAvatarStyle.ROBOT.id))
         set(value) = prefs.edit().putString(KEY_PITA_STYLE, value.id).apply()
 
     var pitaColor: PitaAvatarColor
         get() = PitaAvatarColor.fromId(prefs.getString(KEY_PITA_COLOR, PitaAvatarColor.AUTO.id))
         set(value) = prefs.edit().putString(KEY_PITA_COLOR, value.id).apply()
+
+    var appLanguage: AppLanguage
+        get() = AppLanguage.fromCode(prefs.getString(KEY_APP_LANG, AppLanguage.ID.code))
+        set(value) = prefs.edit().putString(KEY_APP_LANG, value.code).apply()
+
+    var hideBalance: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_BALANCE, false)
+        set(value) = prefs.edit().putBoolean(KEY_HIDE_BALANCE, value).apply()
+
+    var userName: String
+        get() = prefs.getString(KEY_USER_NAME, "Guntur")?.ifBlank { "Guntur" } ?: "Guntur"
+        set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim().ifBlank { "Guntur" }).apply()
 
     fun getCloudConfig(): CloudConfig = CloudConfig(
         gasUrl = prefs.getString(KEY_GAS_URL, "") ?: "",
@@ -126,7 +138,7 @@ class PocketCarePrefs(context: Context) {
         currentWeightKg = prefs.getFloat(KEY_BULK_WEIGHT_KG, 52f),
         targetWeightKg = prefs.getFloat(KEY_BULK_TARGET_KG, 62f),
         heightCm = prefs.getInt(KEY_BULK_HEIGHT_CM, 170),
-        dailyBudgetRp = prefs.getInt(KEY_BULK_BUDGET_RP, 30_000),
+        dailyBudgetRp = prefs.getInt(KEY_BULK_BUDGET_RP, 50_000),
         menuVariant = prefs.getInt(KEY_BULK_VARIANT, 0)
     )
 
@@ -155,6 +167,9 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_THEME_PRESET = "theme_preset"
         private const val KEY_PITA_STYLE = "pita_avatar_style"
         private const val KEY_PITA_COLOR = "pita_avatar_color"
+        private const val KEY_APP_LANG = "app_language"
+        private const val KEY_HIDE_BALANCE = "hide_balance"
+        private const val KEY_USER_NAME = "user_nickname"
         private const val KEY_GAS_URL = "gas_url"
         private const val KEY_API_TOKEN = "api_token"
         private const val KEY_DEVICE_NAME = "device_name"

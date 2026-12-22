@@ -20,6 +20,7 @@ import com.gunturaa.pocketcare.core.NowPlayingState
 import com.gunturaa.pocketcare.core.StorageScanner
 import com.gunturaa.pocketcare.core.XiaozhiSessionManager
 import com.gunturaa.pocketcare.data.ActivityLogEntry
+import com.gunturaa.pocketcare.data.AppLanguage
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.data.AppThemePreset
 import com.gunturaa.pocketcare.data.AutomationSettings
@@ -41,6 +42,7 @@ import com.gunturaa.pocketcare.data.StorageScanResult
 import com.gunturaa.pocketcare.data.VoiceMessage
 import com.gunturaa.pocketcare.data.WalletAccount
 import com.gunturaa.pocketcare.data.WalletCatalog
+import com.gunturaa.pocketcare.data.WeightLogEntry
 import com.gunturaa.pocketcare.data.XiaozhiConfig
 import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.service.HibernateSession
@@ -58,9 +60,12 @@ import java.util.UUID
 
 data class PocketUiState(
     val selectedTab: AppTab = AppTab.HOME,
-    val isDarkTheme: Boolean = false,
-    val themePreset: AppThemePreset = AppThemePreset.MONOKROM,
-    val pitaStyle: PitaAvatarStyle = PitaAvatarStyle.DROPLET,
+    val isDarkTheme: Boolean = true,
+    val themePreset: AppThemePreset = AppThemePreset.VIOLET,
+    val appLanguage: AppLanguage = AppLanguage.ID,
+    val hideBalance: Boolean = false,
+    val userName: String = "Guntur",
+    val pitaStyle: PitaAvatarStyle = PitaAvatarStyle.ROBOT,
     val pitaColor: PitaAvatarColor = PitaAvatarColor.AUTO,
     val nowPlaying: NowPlayingState = NowPlayingState(),
     val telemetry: DeviceTelemetry? = null,
@@ -104,6 +109,7 @@ data class PocketUiState(
     val showMealScreen: Boolean = false,
     val bulkingProfile: BulkingProfile = BulkingProfile(),
     val todayMeals: List<MealEntry> = emptyList(),
+    val weightLogs: List<WeightLogEntry> = emptyList(),
     val appVersionName: String = "2.2.0",
     val availableUpdate: AppUpdateInfo? = null,
     val isCheckingUpdate: Boolean = false,
@@ -126,6 +132,9 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         PocketUiState(
             isDarkTheme = prefs.isDarkTheme,
             themePreset = prefs.themePreset,
+            appLanguage = prefs.appLanguage,
+            hideBalance = prefs.hideBalance,
+            userName = prefs.userName,
             pitaStyle = prefs.pitaStyle,
             pitaColor = prefs.pitaColor,
             cloudConfig = prefs.getCloudConfig(),
@@ -261,6 +270,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             val pending = withContext(Dispatchers.IO) { db.pendingSyncCount() }
             val todayDate = ByteFormatter.formatIsoNow().substring(0, 10)
             val meals = withContext(Dispatchers.IO) { db.listMealsForDate(todayDate) }
+            val weights = withContext(Dispatchers.IO) { db.listWeightLogs(14) }
             val bulkProfile = prefs.getBulkingProfile()
 
             _uiState.update {
@@ -274,6 +284,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                     pendingSyncCount = pending,
                     bulkingProfile = bulkProfile,
                     todayMeals = meals,
+                    weightLogs = weights,
                     freedBytesTotal = prefs.getFreedBytesTotal()
                 )
             }
@@ -291,7 +302,12 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             val matching = entries.filter { WalletCatalog.matchAccountId(it.sourceApp) == spec.id }
             val delta = matching
                 .filter { updatedAt.isBlank() || it.timestamp > updatedAt }
-                .sumOf { if (it.direction == "IN") it.amount else -it.amount }
+                .sumOf {
+                    when (it.direction) {
+                        "IN", "TRANSFER_IN" -> it.amount
+                        else -> -it.amount
+                    }
+                }
             WalletAccount(
                 id = spec.id,
                 name = spec.name,
@@ -403,13 +419,102 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(pitaColor = color) }
     }
 
+    fun setAppLanguage(lang: AppLanguage) {
+        prefs.appLanguage = lang
+        _uiState.update { it.copy(appLanguage = lang) }
+    }
+
+    fun toggleHideBalance() {
+        val next = !_uiState.value.hideBalance
+        prefs.hideBalance = next
+        _uiState.update { it.copy(hideBalance = next) }
+    }
+
+    fun setUserName(name: String) {
+        prefs.userName = name
+        _uiState.update { it.copy(userName = prefs.userName, snackbarMessage = "Nama tersimpan.") }
+    }
+
+    fun transferBetweenWallets(fromAccountId: String, toAccountId: String, amount: Long) {
+        if (amount <= 0L || fromAccountId == toAccountId) return
+        viewModelScope.launch {
+            val iso = ByteFormatter.formatIsoNow()
+            val fromName = WalletCatalog.displayName(fromAccountId)
+            val toName = WalletCatalog.displayName(toAccountId)
+            withContext(Dispatchers.IO) {
+                db.insertFinance(
+                    FinanceEntry(
+                        id = UUID.randomUUID().toString(),
+                        timestamp = iso,
+                        direction = "TRANSFER_OUT",
+                        amount = amount,
+                        merchant = "Transfer ke $toName",
+                        sourceApp = fromName,
+                        category = "Transfer",
+                        rawNote = "Transfer internal $fromName -> $toName",
+                        synced = true
+                    )
+                )
+                db.insertFinance(
+                    FinanceEntry(
+                        id = UUID.randomUUID().toString(),
+                        timestamp = iso,
+                        direction = "TRANSFER_IN",
+                        amount = amount,
+                        merchant = "Transfer dari $fromName",
+                        sourceApp = toName,
+                        category = "Transfer",
+                        rawNote = "Transfer internal $fromName -> $toName",
+                        synced = true
+                    )
+                )
+                db.logActivity(iso, "Finance", "Transfer $fromName -> $toName", ByteFormatter.formatRupiah(amount))
+            }
+            _uiState.update {
+                it.copy(snackbarMessage = "Transfer ${ByteFormatter.formatRupiah(amount)} ($fromName -> $toName) berhasil.")
+            }
+            refreshAll()
+        }
+    }
+
+    fun logWeight(weightKg: Float) {
+        val clamped = weightKg.coerceIn(25f, 200f)
+        viewModelScope.launch {
+            val dateIso = ByteFormatter.formatIsoNow().substring(0, 10)
+            withContext(Dispatchers.IO) {
+                db.insertWeightLog(dateIso, clamped)
+            }
+            val updated = prefs.getBulkingProfile().copy(currentWeightKg = clamped)
+            prefs.saveBulkingProfile(updated)
+            _uiState.update {
+                it.copy(
+                    bulkingProfile = updated,
+                    snackbarMessage = "Berat badan tercatat: $clamped kg."
+                )
+            }
+            refreshAll()
+        }
+    }
+
+    fun cycleSleepTimer() {
+        val current = _uiState.value.nowPlaying.sleepTimerMinutes
+        val next = when (current) {
+            0 -> 15
+            15 -> 30
+            30 -> 60
+            else -> 0
+        }
+        val msg = BackgroundMusicPlayer.setSleepTimer(getApplication(), next)
+        _uiState.update { it.copy(snackbarMessage = msg) }
+    }
+
     fun toggleBackgroundMusic() {
-        val msg = BackgroundMusicPlayer.togglePlayPause()
+        val msg = BackgroundMusicPlayer.togglePlayPause(getApplication())
         _uiState.update { it.copy(snackbarMessage = msg) }
     }
 
     fun stopBackgroundMusic() {
-        val msg = BackgroundMusicPlayer.stop()
+        val msg = BackgroundMusicPlayer.stop(getApplication())
         _uiState.update { it.copy(snackbarMessage = msg) }
     }
 

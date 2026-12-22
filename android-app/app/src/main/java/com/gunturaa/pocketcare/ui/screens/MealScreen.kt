@@ -1,8 +1,11 @@
 package com.gunturaa.pocketcare.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,14 +35,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.gunturaa.pocketcare.core.BulkingPlanner
 import com.gunturaa.pocketcare.core.ByteFormatter
-import com.gunturaa.pocketcare.core.MealSlot
+import com.gunturaa.pocketcare.core.MealSuggestion
+import com.gunturaa.pocketcare.data.AppLanguage
 import com.gunturaa.pocketcare.data.BulkingProfile
+import com.gunturaa.pocketcare.data.WeightLogEntry
 import com.gunturaa.pocketcare.ui.PocketUiState
 import com.gunturaa.pocketcare.ui.components.InstrumentBar
 import com.gunturaa.pocketcare.ui.components.MonoValueText
@@ -49,18 +61,22 @@ import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
 import com.gunturaa.pocketcare.ui.components.SectionHeader
 import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
+import com.gunturaa.pocketcare.ui.theme.LocalAppLang
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
+import com.gunturaa.pocketcare.ui.theme.tr
 
 @Composable
 fun MealScreen(
     state: PocketUiState,
     onBack: () -> Unit,
     onSaveProfile: (BulkingProfile) -> Unit,
+    onLogWeight: (Float) -> Unit,
     onShuffleMenu: () -> Unit,
     onLogMeal: (slotId: String, foodName: String, calories: Int, proteinG: Int, costRp: Long, alsoLogFinance: Boolean) -> Unit,
     onDeleteMeal: (String) -> Unit
 ) {
     val colors = LocalPocketColors.current
+    val lang = LocalAppLang.current
     val profile = state.bulkingProfile
     val targetCal = BulkingPlanner.computeTargetCalories(profile)
     val targetPro = BulkingPlanner.computeTargetProteinG(profile)
@@ -77,14 +93,16 @@ fun MealScreen(
 
     var autoLogFinance by remember { mutableStateOf(true) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showWeightDialog by remember { mutableStateOf(false) }
     var showCustomMealDialog by remember { mutableStateOf(false) }
+    var confirmingMeal by remember { mutableStateOf<MealSuggestion?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Clean Subpage Header
+        // Subpage Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -92,93 +110,119 @@ fun MealScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onBack) {
-                    Text("< Beranda", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                    Text(tr("< Beranda", "< Home"), color = colors.textPrimary, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    text = "Atur Makan",
+                    text = tr("Atur Makan", "Bulking Plan"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary
                 )
                 TextButton(onClick = { showProfileDialog = true }) {
-                    Text("Target BB", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                    Text(tr("Target BB", "Target"), color = colors.textPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Bulking Progress Hero Card (Inverted Monochrome)
+        // Gradient Bulking Progress Hero Card
         item {
-            PocketCard(radius = 24.dp, padding = 20.dp, inverted = true) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "BB ${formatKg(profile.currentWeightKg)} -> ${formatKg(profile.targetWeightKg)} kg",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onInvertedSecondary
-                    )
-                    StatusTag(
-                        label = if (eatenCal >= targetCal) "Target Tercapai" else "Surplus +400",
-                        kind = if (eatenCal >= targetCal) StampKind.SUCCESS else StampKind.NEUTRAL
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
+                    .padding(20.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "BB ${formatKg(profile.currentWeightKg)} -> ${formatKg(profile.targetWeightKg)} kg",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFEDE9FE)
+                        )
+                        StatusTag(
+                            label = if (eatenCal >= targetCal) tr("Target Tercapai", "Goal Reached") else "Surplus +400",
+                            kind = if (eatenCal >= targetCal) StampKind.SUCCESS else StampKind.NEUTRAL
+                        )
+                    }
 
-                Spacer(Modifier.height(10.dp))
-                MonoValueText(
-                    text = "$eatenCal / $targetCal kkal",
-                    fontSizeSp = 24,
-                    color = colors.onInvertedPrimary
-                )
-                Spacer(Modifier.height(8.dp))
-                InstrumentBar(
-                    fraction = eatenCal.toFloat() / targetCal.coerceAtLeast(1).toFloat(),
-                    barHeight = 8.dp,
-                    onInverted = true
-                )
+                    Spacer(Modifier.height(10.dp))
+                    MonoValueText(
+                        text = "$eatenCal / $targetCal kkal",
+                        fontSizeSp = 24,
+                        color = Color.White
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    InstrumentBar(
+                        fraction = eatenCal.toFloat() / targetCal.coerceAtLeast(1).toFloat(),
+                        barHeight = 8.dp,
+                        onInverted = true
+                    )
 
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Protein: ${eatenPro}g / ${targetPro}g",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onInvertedSecondary
-                    )
-                    Text(
-                        text = "Biaya: ${ByteFormatter.formatRupiah(eatenCost)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onInvertedSecondary
-                    )
-                }
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Protein: ${eatenPro}g / ${targetPro}g",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFEDE9FE)
+                        )
+                        Text(
+                            text = "${tr("Biaya", "Spent")}: ${ByteFormatter.formatRupiah(eatenCost)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFEDE9FE)
+                        )
+                    }
 
-                Spacer(Modifier.height(18.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    PrimaryActionButton(
-                        text = "+ Catat Makan",
-                        onInverted = true,
-                        onClick = { showCustomMealDialog = true },
-                        modifier = Modifier.weight(1.2f)
-                    )
-                    SecondaryActionButton(
-                        text = "Acak Menu",
-                        onInverted = true,
-                        onClick = onShuffleMenu,
-                        modifier = Modifier.weight(0.9f)
-                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PrimaryActionButton(
+                            text = tr("+ Makan", "+ Meal"),
+                            onInverted = true,
+                            onClick = { showCustomMealDialog = true },
+                            modifier = Modifier.weight(1.05f)
+                        )
+                        SecondaryActionButton(
+                            text = tr("+ Timbang", "+ Weight"),
+                            onInverted = true,
+                            onClick = { showWeightDialog = true },
+                            modifier = Modifier.weight(1.05f)
+                        )
+                        SecondaryActionButton(
+                            text = tr("Acak", "Shuffle"),
+                            onInverted = true,
+                            onClick = onShuffleMenu,
+                            modifier = Modifier.weight(0.85f)
+                        )
+                    }
                 }
             }
         }
 
-        // Daily Budget Selector (Rp20rb / Rp30rb / Rp40rb)
+        // Weekly Weight Progression Chart Card
         item {
-            SectionHeader(title = "Budget Harian")
+            WeightProgressCard(
+                logs = state.weightLogs,
+                currentKg = profile.currentWeightKg,
+                targetKg = profile.targetWeightKg,
+                onLogWeightClick = { showWeightDialog = true }
+            )
+        }
+
+        // Realistic Jogja Daily Budget Selector (Rp35rb Masak / Rp50rb Warteg / Rp70rb Max)
+        item {
+            SectionHeader(
+                title = tr("Budget Harian (Patokan Jogja)", "Daily Budget (Jogja Rates)"),
+                subtitle = tr("Harga real warmindo/warteg atau masak stok kos", "Realistic local canteen or self-cook rates")
+            )
         }
         item {
             Row(
@@ -186,13 +230,13 @@ fun MealScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 for (budget in BulkingPlanner.BUDGET_TIERS) {
-                    val label = "Rp${budget / 1000}rb"
+                    val label = when (budget) {
+                        35_000 -> tr("35rb Masak", "35k Cook")
+                        50_000 -> tr("50rb Warteg", "50k Local")
+                        else -> "70rb Max"
+                    }
                     if (profile.dailyBudgetRp == budget) {
-                        PrimaryActionButton(
-                            text = label,
-                            onClick = {},
-                            modifier = Modifier.weight(1f)
-                        )
+                        PrimaryActionButton(text = label, onClick = {}, modifier = Modifier.weight(1f))
                     } else {
                         SecondaryActionButton(
                             text = label,
@@ -204,7 +248,7 @@ fun MealScreen(
             }
         }
 
-        // Toggle auto-log to Keuangan
+        // Auto-log finance toggle
         item {
             PocketCard(radius = 18.dp, padding = 14.dp) {
                 Row(
@@ -214,13 +258,13 @@ fun MealScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Sekalian catat ke Keuangan",
+                            text = tr("Sekalian catat ke Keuangan", "Also log cost to Finance"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "Otomatis masuk pengeluaran saat centang makan",
+                            text = tr("Harga bisa disesuaikan saat klik Sudah Makan", "You can edit the exact price when logging"),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -233,11 +277,12 @@ fun MealScreen(
 
         // 5x Daily Meal Schedule Checklist
         item {
-            SectionHeader(title = "Jadwal Makan 5x Sehari")
+            SectionHeader(title = tr("Jadwal Makan 5x Sehari", "5x Daily Meal Plan"))
         }
 
         items(plan, key = { it.slot.id }) { item ->
             val isDone = completedSlots.contains(item.slot.id)
+            val slotLabel = if (lang == AppLanguage.EN) item.slot.labelEn else item.slot.label
             PocketCard(radius = 20.dp, padding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -245,15 +290,15 @@ fun MealScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${item.slot.label} · ${item.slot.suggestedTime}",
+                        text = "$slotLabel · ${item.slot.suggestedTime}",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary
                     )
                     if (isDone) {
-                        StatusTag(label = "Sudah", kind = StampKind.SUCCESS)
+                        StatusTag(label = tr("Sudah", "Done"), kind = StampKind.SUCCESS)
                     } else {
                         Text(
-                            text = ByteFormatter.formatRupiah(item.estCostRp.toLong()),
+                            text = "~${ByteFormatter.formatRupiah(item.estCostRp.toLong())}",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textSecondary
                         )
@@ -285,27 +330,18 @@ fun MealScreen(
                     )
                     if (!isDone) {
                         PrimaryActionButton(
-                            text = "Sudah Makan",
-                            onClick = {
-                                onLogMeal(
-                                    item.slot.id,
-                                    item.title,
-                                    item.calories,
-                                    item.proteinG,
-                                    item.estCostRp.toLong(),
-                                    autoLogFinance
-                                )
-                            }
+                            text = tr("Sudah Makan", "Log Meal"),
+                            onClick = { confirmingMeal = item }
                         )
                     }
                 }
             }
         }
 
-        // Today's logged meals
+        // Logged today
         if (state.todayMeals.isNotEmpty()) {
             item {
-                SectionHeader(title = "Tercatat Hari Ini")
+                SectionHeader(title = tr("Tercatat Hari Ini", "Logged Today"))
             }
             items(state.todayMeals, key = { it.id }) { meal ->
                 PocketCard(radius = 18.dp, padding = 14.dp) {
@@ -322,18 +358,39 @@ fun MealScreen(
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "${meal.calories} kkal · ${meal.proteinG}g protein",
+                                text = "${meal.calories} kkal · ${meal.proteinG}g protein" +
+                                    if (meal.costRp > 0L) " · ${ByteFormatter.formatRupiah(meal.costRp)}" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary
                             )
                         }
                         TextButton(onClick = { onDeleteMeal(meal.id) }) {
-                            Text("Hapus", color = colors.danger)
+                            Text(tr("Hapus", "Remove"), color = colors.danger)
                         }
                     }
                 }
             }
         }
+    }
+
+    val mealToConfirm = confirmingMeal
+    if (mealToConfirm != null) {
+        ConfirmMealPriceDialog(
+            suggestion = mealToConfirm,
+            defaultLogFinance = autoLogFinance,
+            onDismiss = { confirmingMeal = null },
+            onConfirm = { realCost, logFin ->
+                onLogMeal(
+                    mealToConfirm.slot.id,
+                    mealToConfirm.title,
+                    mealToConfirm.calories,
+                    mealToConfirm.proteinG,
+                    realCost,
+                    logFin
+                )
+                confirmingMeal = null
+            }
+        )
     }
 
     if (showProfileDialog) {
@@ -343,6 +400,17 @@ fun MealScreen(
             onSave = { updated ->
                 onSaveProfile(updated)
                 showProfileDialog = false
+            }
+        )
+    }
+
+    if (showWeightDialog) {
+        LogWeightDialog(
+            currentKg = profile.currentWeightKg,
+            onDismiss = { showWeightDialog = false },
+            onSave = { kg ->
+                onLogWeight(kg)
+                showWeightDialog = false
             }
         )
     }
@@ -359,8 +427,173 @@ fun MealScreen(
     }
 }
 
+@Composable
+private fun WeightProgressCard(
+    logs: List<WeightLogEntry>,
+    currentKg: Float,
+    targetKg: Float,
+    onLogWeightClick: () -> Unit
+) {
+    val colors = LocalPocketColors.current
+    PocketCard(radius = 22.dp, padding = 16.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = tr("Grafik Berat Badan", "Weight Trend"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.textPrimary
+                )
+                val diff = (targetKg - currentKg).coerceAtLeast(0f)
+                Text(
+                    text = tr(
+                        "Sekarang ${formatKg(currentKg)} kg · Kurang ${formatKg(diff)} kg lagi",
+                        "Now ${formatKg(currentKg)} kg · ${formatKg(diff)} kg to goal"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            }
+            TextButton(onClick = onLogWeightClick) {
+                Text(tr("+ Timbang", "+ Log"), color = colors.accent, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        val points = if (logs.size >= 2) logs.map { it.weightKg } else listOf(currentKg, currentKg)
+        val minW = (points.minOrNull() ?: currentKg) - 1.5f
+        val maxW = maxOf(points.maxOrNull() ?: currentKg, targetKg) + 1.0f
+        val span = (maxW - minW).coerceAtLeast(1f)
+        val accentColor = colors.accent
+        val guideColor = colors.border
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val targetY = h - ((targetKg - minW) / span) * h
+            drawLine(
+                color = guideColor,
+                start = Offset(0f, targetY),
+                end = Offset(w, targetY),
+                strokeWidth = 2f
+            )
+            val path = Path()
+            val stepX = if (points.size > 1) w / (points.size - 1) else w
+            points.forEachIndexed { idx, kg ->
+                val x = idx * stepX
+                val y = h - ((kg - minW) / span) * h
+                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color = accentColor, style = Stroke(width = 6f, cap = StrokeCap.Round))
+            points.forEachIndexed { idx, kg ->
+                val x = idx * stepX
+                val y = h - ((kg - minW) / span) * h
+                drawCircle(color = accentColor, radius = 8f, center = Offset(x, y))
+            }
+        }
+    }
+}
+
 private fun formatKg(v: Float): String {
     return if (v % 1f == 0f) v.toInt().toString() else "%.1f".format(v)
+}
+
+@Composable
+private fun ConfirmMealPriceDialog(
+    suggestion: MealSuggestion,
+    defaultLogFinance: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (costRp: Long, logFinance: Boolean) -> Unit
+) {
+    val colors = LocalPocketColors.current
+    var costText by remember(suggestion) { mutableStateOf(suggestion.estCostRp.toString()) }
+    var logFin by remember { mutableStateOf(defaultLogFinance) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border)
+        ) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(suggestion.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                Text(
+                    "${suggestion.calories} kkal · ${suggestion.proteinG}g protein",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+                OutlinedTextField(
+                    value = costText,
+                    onValueChange = { costText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text(tr("Harga real yang dibayar (Rp)", "Actual cost paid (Rp)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(tr("Catat ke Keuangan", "Log to Finance"), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                    Switch(checked = logFin, onCheckedChange = { logFin = it })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
+                    PrimaryActionButton(
+                        text = tr("Simpan", "Save"),
+                        onClick = { onConfirm(costText.toLongOrNull() ?: 0L, logFin) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogWeightDialog(
+    currentKg: Float,
+    onDismiss: () -> Unit,
+    onSave: (Float) -> Unit
+) {
+    val colors = LocalPocketColors.current
+    var kgText by remember(currentKg) { mutableStateOf(formatKg(currentKg)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border)
+        ) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Catat Timbangan Hari Ini", "Log Today's Weight"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
+                OutlinedTextField(
+                    value = kgText,
+                    onValueChange = { kgText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text(tr("Berat badan (kg)", "Weight (kg)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
+                    PrimaryActionButton(
+                        text = tr("Simpan", "Save"),
+                        enabled = (kgText.toFloatOrNull() ?: 0f) >= 25f,
+                        onClick = { kgText.toFloatOrNull()?.let(onSave) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -384,16 +617,19 @@ private fun EditBulkingProfileDialog(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Target Berat Badan", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
+                Text(tr("Target Berat Badan", "Weight Goal"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
                 Text(
-                    text = "Kalori harian (surplus +400 kkal) dan target protein otomatis dihitung dari data ini.",
+                    text = tr(
+                        "Kalori harian (surplus +400 kkal) dan target protein otomatis dihitung dari data ini.",
+                        "Daily calories (+400 surplus) and protein target are calculated automatically."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
                 OutlinedTextField(
                     value = weightText,
                     onValueChange = { weightText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("Berat sekarang (kg)") },
+                    label = { Text(tr("Berat sekarang (kg)", "Current weight (kg)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -401,7 +637,7 @@ private fun EditBulkingProfileDialog(
                 OutlinedTextField(
                     value = targetText,
                     onValueChange = { targetText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("Target berat (kg)") },
+                    label = { Text(tr("Target berat (kg)", "Target weight (kg)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -409,7 +645,7 @@ private fun EditBulkingProfileDialog(
                 OutlinedTextField(
                     value = heightText,
                     onValueChange = { heightText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Tinggi badan (cm)") },
+                    label = { Text(tr("Tinggi badan (cm)", "Height (cm)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -418,9 +654,9 @@ private fun EditBulkingProfileDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SecondaryActionButton(text = "Batal", onClick = onDismiss, modifier = Modifier.weight(1f))
+                    SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
                     PrimaryActionButton(
-                        text = "Simpan",
+                        text = tr("Simpan", "Save"),
                         onClick = {
                             onSave(
                                 profile.copy(
@@ -446,7 +682,7 @@ private fun AddCustomMealDialog(
 ) {
     val colors = LocalPocketColors.current
     var name by remember { mutableStateOf("") }
-    var calories by remember { mutableStateOf("500") }
+    var calories by remember { mutableStateOf("550") }
     var protein by remember { mutableStateOf("20") }
     var cost by remember { mutableStateOf("") }
     var logFinance by remember { mutableStateOf(defaultLogFinance) }
@@ -468,13 +704,13 @@ private fun AddCustomMealDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Catat Makan", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
+                    Text(tr("Catat Makan", "Log Meal"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
                     TextButton(onClick = onDismiss) {
-                        Text("Tutup", color = colors.textSecondary)
+                        Text(tr("Tutup", "Close"), color = colors.textSecondary)
                     }
                 }
 
-                Text("Pilih cepat menu hemat", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                Text(tr("Pilih cepat menu Jogja", "Quick meal presets"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
                 for (preset in BulkingPlanner.QUICK_FOODS) {
                     PocketCard(
                         radius = 14.dp,
@@ -500,7 +736,7 @@ private fun AddCustomMealDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nama makanan") },
+                    label = { Text(tr("Nama makanan", "Meal name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -508,7 +744,7 @@ private fun AddCustomMealDialog(
                     OutlinedTextField(
                         value = calories,
                         onValueChange = { calories = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Kalori (kkal)") },
+                        label = { Text(tr("Kalori (kkal)", "Calories")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -525,7 +761,7 @@ private fun AddCustomMealDialog(
                 OutlinedTextField(
                     value = cost,
                     onValueChange = { cost = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Harga Rp (opsional)") },
+                    label = { Text(tr("Harga Rp (opsional)", "Cost Rp (optional)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -536,12 +772,12 @@ private fun AddCustomMealDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Catat biaya ke Keuangan", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                    Text(tr("Catat biaya ke Keuangan", "Log cost to Finance"), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
                     Switch(checked = logFinance, onCheckedChange = { logFinance = it })
                 }
 
                 PrimaryActionButton(
-                    text = "Simpan Makan",
+                    text = tr("Simpan Makan", "Save Meal"),
                     enabled = name.isNotBlank() && (calories.toIntOrNull() ?: 0) > 0,
                     onClick = {
                         onSubmit(

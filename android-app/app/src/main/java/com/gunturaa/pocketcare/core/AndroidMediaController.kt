@@ -40,8 +40,8 @@ object AndroidMediaController {
     fun dispatchMediaKey(context: Context, command: String): String {
         if (BackgroundMusicPlayer.isActive()) {
             return when (command) {
-                "stop" -> BackgroundMusicPlayer.stop()
-                else -> BackgroundMusicPlayer.togglePlayPause()
+                "stop" -> BackgroundMusicPlayer.stop(context)
+                else -> BackgroundMusicPlayer.togglePlayPause(context)
             }
         }
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
