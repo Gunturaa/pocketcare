@@ -37,7 +37,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -378,18 +380,23 @@ fun TabGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round)
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         when (tab) {
             AppTab.HOME -> {
-                drawCircle(color = color, radius = w * 0.22f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
-                for (angle in 0 until 8) {
-                    val rad = Math.toRadians(angle * 45.0)
-                    val sx = w * 0.5f + (w * 0.31f * kotlin.math.cos(rad)).toFloat()
-                    val sy = h * 0.5f + (h * 0.31f * kotlin.math.sin(rad)).toFloat()
-                    val ex = w * 0.5f + (w * 0.42f * kotlin.math.cos(rad)).toFloat()
-                    val ey = h * 0.5f + (h * 0.42f * kotlin.math.sin(rad)).toFloat()
-                    drawLine(color, Offset(sx, sy), Offset(ex, ey), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                val house = Path().apply {
+                    moveTo(w * 0.16f, h * 0.46f)
+                    lineTo(w * 0.50f, h * 0.16f)
+                    lineTo(w * 0.84f, h * 0.46f)
+                    lineTo(w * 0.84f, h * 0.80f)
+                    quadraticTo(w * 0.84f, h * 0.86f, w * 0.76f, h * 0.86f)
+                    lineTo(w * 0.24f, h * 0.86f)
+                    quadraticTo(w * 0.16f, h * 0.86f, w * 0.16f, h * 0.80f)
+                    close()
                 }
+                drawPath(house, color = color, style = stroke)
+                drawLine(color, Offset(w * 0.40f, h * 0.86f), Offset(w * 0.40f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.60f, h * 0.86f), Offset(w * 0.60f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.40f, h * 0.62f), Offset(w * 0.60f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
             }
             AppTab.FINANCE -> {
                 drawRoundRect(
