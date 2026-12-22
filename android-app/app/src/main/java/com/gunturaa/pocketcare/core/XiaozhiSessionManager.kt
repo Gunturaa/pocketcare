@@ -15,6 +15,7 @@ import com.gunturaa.pocketcare.data.VoiceMessage
 import com.gunturaa.pocketcare.data.WalletCatalog
 import com.gunturaa.pocketcare.data.XiaozhiConfig
 import com.gunturaa.pocketcare.data.XiaozhiState
+import com.gunturaa.pocketcare.service.HibernateSession
 import com.gunturaa.pocketcare.widget.PocketCareWidgetProvider
 import com.gunturaa.pocketcare.widget.XiaozhiWidgetProvider
 import com.gunturaa.pocketcare.worker.CloudSyncWorker
