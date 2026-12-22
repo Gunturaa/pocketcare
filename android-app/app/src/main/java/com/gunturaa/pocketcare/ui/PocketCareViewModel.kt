@@ -19,10 +19,12 @@ import com.gunturaa.pocketcare.data.ActivityLogEntry
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.data.AutomationSettings
 import com.gunturaa.pocketcare.data.BackgroundAppInfo
+import com.gunturaa.pocketcare.data.BulkingProfile
 import com.gunturaa.pocketcare.data.CloudConfig
 import com.gunturaa.pocketcare.data.DeviceTelemetry
 import com.gunturaa.pocketcare.data.FinanceEntry
 import com.gunturaa.pocketcare.data.LinuxAgentConfig
+import com.gunturaa.pocketcare.data.MealEntry
 import com.gunturaa.pocketcare.data.PermissionStatus
 import com.gunturaa.pocketcare.data.PocketCareDb
 import com.gunturaa.pocketcare.data.PocketCarePrefs
@@ -88,6 +90,9 @@ data class PocketUiState(
     val isVoiceProcessing: Boolean = false,
     val showSettingsModal: Boolean = false,
     val showAddFinanceModal: Boolean = false,
+    val showMealScreen: Boolean = false,
+    val bulkingProfile: BulkingProfile = BulkingProfile(),
+    val todayMeals: List<MealEntry> = emptyList(),
     val snackbarMessage: String? = null
 )
 
@@ -156,6 +161,9 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             val wallets = withContext(Dispatchers.IO) { computeWallets(finance) }
             val alerts = withContext(Dispatchers.IO) { db.listSecurityAlerts(20) }
             val pending = withContext(Dispatchers.IO) { db.pendingSyncCount() }
+            val todayDate = ByteFormatter.formatIsoNow().substring(0, 10)
+            val meals = withContext(Dispatchers.IO) { db.listMealsForDate(todayDate) }
+            val bulkProfile = prefs.getBulkingProfile()
 
             _uiState.update {
                 it.copy(
@@ -166,6 +174,8 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                     walletAccounts = wallets,
                     securityAlerts = alerts,
                     pendingSyncCount = pending,
+                    bulkingProfile = bulkProfile,
+                    todayMeals = meals,
                     freedBytesTotal = prefs.getFreedBytesTotal()
                 )
             }
@@ -205,9 +215,72 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectTab(tab: AppTab) {
-        _uiState.update { it.copy(selectedTab = tab) }
+        _uiState.update { it.copy(selectedTab = tab, showMealScreen = false) }
         if (tab == AppTab.DEVICE) {
             refreshRecentApps()
+        }
+    }
+
+    fun openMealScreen(show: Boolean) {
+        _uiState.update { it.copy(showMealScreen = show) }
+    }
+
+    fun saveBulkingProfile(profile: BulkingProfile) {
+        prefs.saveBulkingProfile(profile)
+        _uiState.update {
+            it.copy(
+                bulkingProfile = prefs.getBulkingProfile(),
+                snackbarMessage = "Target makan & BB diperbarui."
+            )
+        }
+    }
+
+    fun shuffleMealPlan() {
+        val current = prefs.getBulkingProfile()
+        val next = current.copy(menuVariant = (current.menuVariant + 1) % 3)
+        prefs.saveBulkingProfile(next)
+        _uiState.update { it.copy(bulkingProfile = next) }
+    }
+
+    fun logMeal(
+        slotId: String,
+        foodName: String,
+        calories: Int,
+        proteinG: Int,
+        costRp: Long,
+        alsoLogFinance: Boolean
+    ) {
+        viewModelScope.launch {
+            val iso = ByteFormatter.formatIsoNow()
+            val dateIso = iso.substring(0, 10)
+            withContext(Dispatchers.IO) {
+                db.insertMeal(
+                    MealEntry(
+                        id = UUID.randomUUID().toString(),
+                        dateIso = dateIso,
+                        timestamp = iso,
+                        slotId = slotId,
+                        foodName = foodName,
+                        calories = calories,
+                        proteinG = proteinG,
+                        costRp = costRp
+                    )
+                )
+                db.logActivity(iso, "Makan", foodName, "$calories kkal · ${proteinG}g protein")
+            }
+            if (alsoLogFinance && costRp > 0L) {
+                addManualFinance(costRp, "OUT", foodName, "Makan & Minum", "TUNAI")
+            } else {
+                _uiState.update { it.copy(snackbarMessage = "+$calories kkal tercatat ($foodName).") }
+                refreshAll()
+            }
+        }
+    }
+
+    fun deleteMeal(id: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { db.deleteMeal(id) }
+            refreshAll()
         }
     }
 

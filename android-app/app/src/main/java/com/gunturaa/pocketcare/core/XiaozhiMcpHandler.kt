@@ -193,6 +193,28 @@ object XiaozhiMcpHandler {
                 required = listOf("action")
             )
         )
+        arr.put(
+            toolDef(
+                name = "log_meal",
+                description = "Catat makanan untuk program naik berat badan (bulking) ke tracker kalori & protein PocketCare. Jika ada harga, otomatis juga masuk catatan keuangan.",
+                props = JSONObject().apply {
+                    put("food", JSONObject().put("type", "string").put("description", "Nama makanan, misal Nasi + Paha Ayam + 2 Telur"))
+                    put("calories", JSONObject().put("type", "integer").put("description", "Estimasi kalori dalam kkal"))
+                    put("protein_g", JSONObject().put("type", "integer").put("description", "Estimasi protein dalam gram"))
+                    put("cost_rp", JSONObject().put("type", "integer").put("description", "Harga makanan dalam Rupiah jika disebutkan (opsional)"))
+                    put("slot", JSONObject().put("type", "string").put("description", "BREAKFAST, SNACK_AM, LUNCH, SNACK_PM, atau DINNER"))
+                },
+                required = listOf("food", "calories")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "get_meal_status",
+                description = "Cek total kalori dan protein yang sudah dimakan hari ini dibanding target bulking.",
+                props = JSONObject(),
+                required = emptyList()
+            )
+        )
         return arr
     }
 

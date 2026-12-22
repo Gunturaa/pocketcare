@@ -219,3 +219,22 @@ data class GasResponse(
     val message: String,
     val rawJson: String = ""
 )
+
+data class BulkingProfile(
+    val currentWeightKg: Float = 52f,
+    val targetWeightKg: Float = 62f,
+    val heightCm: Int = 170,
+    val dailyBudgetRp: Int = 30_000,
+    val menuVariant: Int = 0
+)
+
+data class MealEntry(
+    val id: String,
+    val dateIso: String, // YYYY-MM-DD
+    val timestamp: String,
+    val slotId: String,
+    val foodName: String,
+    val calories: Int,
+    val proteinG: Int,
+    val costRp: Long
+)

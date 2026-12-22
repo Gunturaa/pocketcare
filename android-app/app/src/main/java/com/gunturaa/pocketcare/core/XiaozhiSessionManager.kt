@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.gunturaa.pocketcare.data.FinanceEntry
+import com.gunturaa.pocketcare.data.MealEntry
 import com.gunturaa.pocketcare.data.PocketCareDb
 import com.gunturaa.pocketcare.data.PocketCarePrefs
 import com.gunturaa.pocketcare.data.VoiceMessage
@@ -476,6 +477,53 @@ object XiaozhiSessionManager {
                 val act = args.optString("action", "")
                 val res = linuxClient.sendAction(linuxCfg, act, timeoutMs = 12_000)
                 res.ok to res.message
+            }
+            "log_meal" -> {
+                val food = args.optString("food", "").trim()
+                val calories = args.optInt("calories", 500).coerceIn(50, 3000)
+                val proteinG = args.optInt("protein_g", 18).coerceIn(0, 200)
+                val costRp = args.optLong("cost_rp", 0L).coerceAtLeast(0L)
+                val slot = args.optString("slot", "CUSTOM").uppercase()
+                if (food.isBlank()) {
+                    false to "Nama makanan tidak boleh kosong."
+                } else {
+                    val db = PocketCareDb(ctx)
+                    val iso = ByteFormatter.formatIsoNow()
+                    val dateIso = iso.substring(0, 10)
+                    db.insertMeal(
+                        MealEntry(
+                            id = UUID.randomUUID().toString(),
+                            dateIso = dateIso,
+                            timestamp = iso,
+                            slotId = slot,
+                            foodName = food,
+                            calories = calories,
+                            proteinG = proteinG,
+                            costRp = costRp
+                        )
+                    )
+                    if (costRp > 0L) {
+                        recordFinanceFromVoice(ctx, costRp, "OUT", food, "Makan & Minum", "Bulking Xiaozhi")
+                    }
+                    val meals = db.listMealsForDate(dateIso)
+                    val profile = prefs.getBulkingProfile()
+                    val targetCal = BulkingPlanner.computeTargetCalories(profile)
+                    val eatenCal = meals.sumOf { it.calories }
+                    val costNote = if (costRp > 0L) " Biaya ${ByteFormatter.formatRupiah(costRp)} juga masuk Keuangan." else ""
+                    true to "Tercatat $food ($calories kkal, ${proteinG}g protein). Total hari ini $eatenCal dari $targetCal kkal.$costNote"
+                }
+            }
+            "get_meal_status" -> {
+                val db = PocketCareDb(ctx)
+                val dateIso = ByteFormatter.formatIsoNow().substring(0, 10)
+                val meals = db.listMealsForDate(dateIso)
+                val profile = prefs.getBulkingProfile()
+                val targetCal = BulkingPlanner.computeTargetCalories(profile)
+                val targetPro = BulkingPlanner.computeTargetProteinG(profile)
+                val eatenCal = meals.sumOf { it.calories }
+                val eatenPro = meals.sumOf { it.proteinG }
+                val sisa = (targetCal - eatenCal).coerceAtLeast(0)
+                true to "Hari ini sudah masuk $eatenCal dari target $targetCal kkal (sisa $sisa kkal) dan protein ${eatenPro}g dari ${targetPro}g."
             }
             else -> false to "Tool $name tidak tersedia."
         }

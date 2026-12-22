@@ -56,6 +56,7 @@ import com.gunturaa.pocketcare.ui.screens.DeviceScreen
 import com.gunturaa.pocketcare.ui.screens.FinanceScreen
 import com.gunturaa.pocketcare.ui.screens.HomeScreen
 import com.gunturaa.pocketcare.ui.screens.LaptopScreen
+import com.gunturaa.pocketcare.ui.screens.MealScreen
 import com.gunturaa.pocketcare.ui.screens.SettingsModal
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.PocketCareTheme
@@ -147,11 +148,23 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        when (state.selectedTab) {
+                        if (state.showMealScreen) {
+                            MealScreen(
+                                state = state,
+                                onBack = { viewModel.openMealScreen(false) },
+                                onSaveProfile = { viewModel.saveBulkingProfile(it) },
+                                onShuffleMenu = { viewModel.shuffleMealPlan() },
+                                onLogMeal = { slotId, food, cal, pro, cost, alsoFin ->
+                                    viewModel.logMeal(slotId, food, cal, pro, cost, alsoFin)
+                                },
+                                onDeleteMeal = { viewModel.deleteMeal(it) }
+                            )
+                        } else when (state.selectedTab) {
                             AppTab.HOME -> HomeScreen(
                                 state = state,
                                 onQuickTalkXiaozhi = { quickTalkWithPermission() },
                                 onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                onOpenMealScreen = { viewModel.openMealScreen(true) },
                                 onOpenTab = { viewModel.selectTab(it) }
                             )
                             AppTab.FINANCE -> FinanceScreen(

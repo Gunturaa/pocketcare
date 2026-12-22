@@ -47,10 +47,30 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
             )
             """.trimIndent()
         )
+        createMealTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1 initial release.
+        if (oldVersion < 2) {
+            createMealTable(db)
+        }
+    }
+
+    private fun createMealTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS meal_entries (
+                id TEXT PRIMARY KEY,
+                date_iso TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                slot_id TEXT NOT NULL,
+                food_name TEXT NOT NULL,
+                calories INTEGER NOT NULL,
+                protein_g INTEGER NOT NULL,
+                cost_rp INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
     }
 
     fun insertFinance(entry: FinanceEntry) {
@@ -233,8 +253,48 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         return list
     }
 
+    fun insertMeal(entry: MealEntry) {
+        val cv = ContentValues().apply {
+            put("id", entry.id)
+            put("date_iso", entry.dateIso)
+            put("timestamp", entry.timestamp)
+            put("slot_id", entry.slotId)
+            put("food_name", entry.foodName)
+            put("calories", entry.calories)
+            put("protein_g", entry.proteinG)
+            put("cost_rp", entry.costRp)
+        }
+        writableDatabase.insertWithOnConflict("meal_entries", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun listMealsForDate(dateIso: String): List<MealEntry> {
+        val list = mutableListOf<MealEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id, date_iso, timestamp, slot_id, food_name, calories, protein_g, cost_rp FROM meal_entries WHERE date_iso = ? ORDER BY timestamp DESC",
+            arrayOf(dateIso)
+        ).use { c ->
+            while (c.moveToNext()) {
+                list += MealEntry(
+                    id = c.getString(0),
+                    dateIso = c.getString(1),
+                    timestamp = c.getString(2),
+                    slotId = c.getString(3),
+                    foodName = c.getString(4),
+                    calories = c.getInt(5),
+                    proteinG = c.getInt(6),
+                    costRp = c.getLong(7)
+                )
+            }
+        }
+        return list
+    }
+
+    fun deleteMeal(id: String) {
+        writableDatabase.delete("meal_entries", "id = ?", arrayOf(id))
+    }
+
     companion object {
         private const val DB_NAME = "pocketcare.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

@@ -110,6 +110,24 @@ class PocketCarePrefs(context: Context) {
             .apply()
     }
 
+    fun getBulkingProfile(): BulkingProfile = BulkingProfile(
+        currentWeightKg = prefs.getFloat(KEY_BULK_WEIGHT_KG, 52f),
+        targetWeightKg = prefs.getFloat(KEY_BULK_TARGET_KG, 62f),
+        heightCm = prefs.getInt(KEY_BULK_HEIGHT_CM, 170),
+        dailyBudgetRp = prefs.getInt(KEY_BULK_BUDGET_RP, 30_000),
+        menuVariant = prefs.getInt(KEY_BULK_VARIANT, 0)
+    )
+
+    fun saveBulkingProfile(profile: BulkingProfile) {
+        prefs.edit()
+            .putFloat(KEY_BULK_WEIGHT_KG, profile.currentWeightKg.coerceIn(25f, 200f))
+            .putFloat(KEY_BULK_TARGET_KG, profile.targetWeightKg.coerceIn(30f, 220f))
+            .putInt(KEY_BULK_HEIGHT_CM, profile.heightCm.coerceIn(120, 230))
+            .putInt(KEY_BULK_BUDGET_RP, profile.dailyBudgetRp)
+            .putInt(KEY_BULK_VARIANT, profile.menuVariant)
+            .apply()
+    }
+
     private fun generateVirtualMac(): String {
         val rnd = java.security.SecureRandom()
         val bytes = ByteArray(6)
@@ -141,5 +159,10 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_XZ_WS_TOKEN = "xiaozhi_ws_token"
         private const val KEY_WALLET_BASE_PREFIX = "wallet_base_"
         private const val KEY_WALLET_TS_PREFIX = "wallet_ts_"
+        private const val KEY_BULK_WEIGHT_KG = "bulking_weight_kg"
+        private const val KEY_BULK_TARGET_KG = "bulking_target_kg"
+        private const val KEY_BULK_HEIGHT_CM = "bulking_height_cm"
+        private const val KEY_BULK_BUDGET_RP = "bulking_budget_rp"
+        private const val KEY_BULK_VARIANT = "bulking_menu_variant"
     }
 }

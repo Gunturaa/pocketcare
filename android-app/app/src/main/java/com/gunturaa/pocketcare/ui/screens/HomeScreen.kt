@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gunturaa.pocketcare.core.BulkingPlanner
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.data.XiaozhiState
@@ -36,6 +37,7 @@ fun HomeScreen(
     state: PocketUiState,
     onQuickTalkXiaozhi: () -> Unit,
     onDisconnectXiaozhi: () -> Unit,
+    onOpenMealScreen: () -> Unit,
     onOpenTab: (AppTab) -> Unit
 ) {
     val colors = LocalPocketColors.current
@@ -43,6 +45,10 @@ fun HomeScreen(
     val totalBalance = state.walletAccounts.sumOf { it.balance }
     val activeWallets = state.walletAccounts.filter { it.balance > 0L }.take(3)
     val xzState = state.xiaozhiState
+    val profile = state.bulkingProfile
+    val targetCal = BulkingPlanner.computeTargetCalories(profile)
+    val eatenCal = state.todayMeals.sumOf { it.calories }
+    val eatenPro = state.todayMeals.sumOf { it.proteinG }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -172,6 +178,55 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Bulking & Meal Tracker Card -> 1-tap opens full MealScreen
+        item {
+            PocketCard(
+                radius = 22.dp,
+                padding = 18.dp,
+                modifier = Modifier.clickable(onClick = onOpenMealScreen)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Atur Makan · BB ${profile.currentWeightKg.toInt()} -> ${profile.targetWeightKg.toInt()} kg",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Buka >",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$eatenCal / $targetCal kkal",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "Protein ${eatenPro}g",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                InstrumentBar(
+                    fraction = eatenCal.toFloat() / targetCal.coerceAtLeast(1).toFloat(),
+                    barHeight = 8.dp
+                )
             }
         }
 
