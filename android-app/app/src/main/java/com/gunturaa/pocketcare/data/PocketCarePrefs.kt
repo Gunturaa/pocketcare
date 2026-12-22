@@ -46,6 +46,10 @@ class PocketCarePrefs(context: Context) {
         get() = prefs.getString(KEY_USER_NAME, "Guntur")?.ifBlank { "Guntur" } ?: "Guntur"
         set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim().ifBlank { "Guntur" }).apply()
 
+    var onboardingCompleted: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
+
     fun getCloudConfig(): CloudConfig = CloudConfig(
         gasUrl = prefs.getString(KEY_GAS_URL, "") ?: "",
         apiToken = prefs.getString(KEY_API_TOKEN, "") ?: "",
@@ -183,6 +187,7 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_APP_LANG = "app_language"
         private const val KEY_HIDE_BALANCE = "hide_balance"
         private const val KEY_USER_NAME = "user_nickname"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done_v4"
         private const val KEY_GAS_URL = "gas_url"
         private const val KEY_API_TOKEN = "api_token"
         private const val KEY_DEVICE_NAME = "device_name"

@@ -108,6 +108,10 @@ data class PocketUiState(
     val showSettingsModal: Boolean = false,
     val showAddFinanceModal: Boolean = false,
     val showMealScreen: Boolean = false,
+    val showLaptopScreen: Boolean = false,
+    val showSecurityScreen: Boolean = false,
+    val showHealthScreen: Boolean = false,
+    val showOnboarding: Boolean = false,
     val bulkingProfile: BulkingProfile = BulkingProfile(),
     val todayMeals: List<MealEntry> = emptyList(),
     val weightLogs: List<WeightLogEntry> = emptyList(),
@@ -143,7 +147,8 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             xiaozhiConfig = prefs.getXiaozhiConfig(),
             automation = prefs.getAutomationSettings(),
             freedBytesTotal = prefs.getFreedBytesTotal(),
-            appVersionName = readInstalledVersionName(application)
+            appVersionName = readInstalledVersionName(application),
+            showOnboarding = !prefs.onboardingCompleted
         )
     )
     val uiState: StateFlow<PocketUiState> = _uiState.asStateFlow()
@@ -330,24 +335,33 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectTab(tab: AppTab) {
-        _uiState.update { it.copy(selectedTab = tab, showMealScreen = false) }
-        if (tab == AppTab.DEVICE) {
-            refreshRecentApps()
+        _uiState.update {
+            it.copy(
+                selectedTab = tab,
+                showMealScreen = false,
+                showLaptopScreen = false,
+                showSecurityScreen = false,
+                showHealthScreen = false
+            )
         }
-    }
-
-    fun selectDeviceSubTab(subTab: Int) {
-        val clamped = subTab.coerceIn(0, 1)
-        _uiState.update { it.copy(deviceSubTab = clamped) }
-        if (clamped == 1) {
+        if (tab == AppTab.RAM) {
             refreshRecentApps()
         }
     }
 
     fun openDeviceTab(subTab: Int, triggerScan: Boolean = false) {
-        val clamped = subTab.coerceIn(0, 1)
-        _uiState.update { it.copy(selectedTab = AppTab.DEVICE, deviceSubTab = clamped, showMealScreen = false) }
-        if (clamped == 1) {
+        val target = if (subTab == 1) AppTab.RAM else AppTab.STORAGE
+        _uiState.update {
+            it.copy(
+                selectedTab = target,
+                deviceSubTab = subTab.coerceIn(0, 1),
+                showMealScreen = false,
+                showLaptopScreen = false,
+                showSecurityScreen = false,
+                showHealthScreen = false
+            )
+        }
+        if (target == AppTab.RAM) {
             refreshRecentApps()
         } else if (triggerScan) {
             runStorageScan()
@@ -355,7 +369,57 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun openMealScreen(show: Boolean) {
-        _uiState.update { it.copy(showMealScreen = show) }
+        _uiState.update {
+            it.copy(
+                showMealScreen = show,
+                showLaptopScreen = false,
+                showSecurityScreen = false,
+                showHealthScreen = false
+            )
+        }
+    }
+
+    fun openLaptopScreen(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                showLaptopScreen = show,
+                showMealScreen = false,
+                showSecurityScreen = false,
+                showHealthScreen = false
+            )
+        }
+    }
+
+    fun openSecurityScreen(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                showSecurityScreen = show,
+                showMealScreen = false,
+                showLaptopScreen = false,
+                showHealthScreen = false
+            )
+        }
+    }
+
+    fun openHealthScreen(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                showHealthScreen = show,
+                showMealScreen = false,
+                showLaptopScreen = false,
+                showSecurityScreen = false
+            )
+        }
+        if (show) refreshAll()
+    }
+
+    fun completeOnboarding() {
+        prefs.onboardingCompleted = true
+        _uiState.update { it.copy(showOnboarding = false) }
+    }
+
+    fun openOnboarding() {
+        _uiState.update { it.copy(showOnboarding = true, showSettingsModal = false) }
     }
 
     fun saveBulkingProfile(profile: BulkingProfile) {

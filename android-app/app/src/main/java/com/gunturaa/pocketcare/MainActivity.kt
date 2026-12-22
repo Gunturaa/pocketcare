@@ -66,12 +66,16 @@ import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.components.TabGlyph
 import com.gunturaa.pocketcare.ui.screens.ChatScreen
-import com.gunturaa.pocketcare.ui.screens.DeviceScreen
+import com.gunturaa.pocketcare.ui.screens.DeviceHealthScreen
 import com.gunturaa.pocketcare.ui.screens.FinanceScreen
 import com.gunturaa.pocketcare.ui.screens.HomeScreen
 import com.gunturaa.pocketcare.ui.screens.LaptopScreen
 import com.gunturaa.pocketcare.ui.screens.MealScreen
+import com.gunturaa.pocketcare.ui.screens.OnboardingScreen
+import com.gunturaa.pocketcare.ui.screens.RamScreen
+import com.gunturaa.pocketcare.ui.screens.SecurityScreen
 import com.gunturaa.pocketcare.ui.screens.SettingsModal
+import com.gunturaa.pocketcare.ui.screens.StorageScreen
 import com.gunturaa.pocketcare.ui.theme.LocalAppLang
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.PocketCareTheme
@@ -154,175 +158,210 @@ class MainActivity : ComponentActivity() {
                 appLanguage = state.appLanguage
             ) {
                 val colors = LocalPocketColors.current
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(colors.bg)
-                ) {
-                    // Optional top glow for colored themes (transparent for crisp Editorial Paper/Obsidian)
-                    if (colors.glowTop.alpha > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(240.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            colors.glowTop.copy(alpha = if (colors.isDark) 0.38f else 0.42f),
-                                            Color.Transparent
+                val inSubScreen = state.showMealScreen || state.showLaptopScreen || state.showSecurityScreen || state.showHealthScreen
+
+                if (state.showOnboarding) {
+                    OnboardingScreen(onStart = { viewModel.completeOnboarding() })
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(colors.bg)
+                    ) {
+                        if (colors.glowTop.alpha > 0f && !inSubScreen) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(240.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                colors.glowTop.copy(alpha = if (colors.isDark) 0.38f else 0.42f),
+                                                Color.Transparent
+                                            )
                                         )
                                     )
-                                )
-                        )
-                    }
-
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        containerColor = Color.Transparent,
-                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                        topBar = {
-                            EditorialTopBar(
-                                isDark = state.isDarkTheme,
-                                onToggleTheme = { viewModel.toggleTheme() },
-                                onOpenSettings = { viewModel.openSettings(true) }
                             )
-                        },
-                        bottomBar = {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                val np = state.nowPlaying
-                                if (np.isPlaying || np.isPaused || np.isLoading) {
-                                    PersistentMusicBar(
-                                        nowPlaying = np,
-                                        onTogglePlayPause = { viewModel.toggleBackgroundMusic() },
-                                        onCycleSleepTimer = { viewModel.cycleSleepTimer() },
-                                        onStop = { viewModel.stopBackgroundMusic() }
+                        }
+
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            containerColor = Color.Transparent,
+                            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                            topBar = {
+                                if (!inSubScreen) {
+                                    EditorialTopBar(
+                                        isDark = state.isDarkTheme,
+                                        onToggleTheme = { viewModel.toggleTheme() },
+                                        onOpenHealth = { viewModel.openHealthScreen(true) },
+                                        onOpenSettings = { viewModel.openSettings(true) }
+                                    )
+                                } else {
+                                    Box(modifier = Modifier.fillMaxWidth().statusBarsPadding())
+                                }
+                            },
+                            bottomBar = {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    val np = state.nowPlaying
+                                    if (np.isPlaying || np.isPaused || np.isLoading) {
+                                        PersistentMusicBar(
+                                            nowPlaying = np,
+                                            onTogglePlayPause = { viewModel.toggleBackgroundMusic() },
+                                            onCycleSleepTimer = { viewModel.cycleSleepTimer() },
+                                            onStop = { viewModel.stopBackgroundMusic() }
+                                        )
+                                    }
+                                    FloatingEditorialDock(
+                                        selected = state.selectedTab,
+                                        onSelect = { viewModel.selectTab(it) }
                                     )
                                 }
-                                FloatingEditorialDock(
-                                    selected = state.selectedTab,
-                                    onSelect = { viewModel.selectTab(it) }
-                                )
                             }
-                        }
-                    ) { innerPadding ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        ) {
-                            if (state.showMealScreen) {
-                                MealScreen(
-                                    state = state,
-                                    onBack = { viewModel.openMealScreen(false) },
-                                    onSaveProfile = { viewModel.saveBulkingProfile(it) },
-                                    onLogWeight = { viewModel.logWeight(it) },
-                                    onShuffleMenu = { viewModel.shuffleMealPlan() },
-                                    onLogMeal = { slotId, food, cal, pro, cost, alsoFin ->
-                                        viewModel.logMeal(slotId, food, cal, pro, cost, alsoFin)
-                                    },
-                                    onDeleteMeal = { viewModel.deleteMeal(it) }
-                                )
-                            } else when (state.selectedTab) {
-                                AppTab.HOME -> HomeScreen(
-                                    state = state,
-                                    onQuickTalkXiaozhi = { quickTalkWithPermission() },
-                                    onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
-                                    onToggleHideBalance = { viewModel.toggleHideBalance() },
-                                    onOpenMealScreen = { viewModel.openMealScreen(true) },
-                                    onOpenDeviceSubTab = { subTab, scan -> viewModel.openDeviceTab(subTab, scan) },
-                                    onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
-                                    onOpenTab = { viewModel.selectTab(it) }
-                                )
-                                AppTab.FINANCE -> FinanceScreen(
-                                    state = state,
-                                    onToggleHideBalance = { viewModel.toggleHideBalance() },
-                                    onOpenAddFinance = { viewModel.openAddFinance(true) },
-                                    onDismissAddFinance = { viewModel.openAddFinance(false) },
-                                    onSubmitManualFinance = { amt, dir, merchant, cat, accId ->
-                                        viewModel.addManualFinance(amt, dir, merchant, cat, accId)
-                                    },
-                                    onTransferWallets = { fromId, toId, amt ->
-                                        viewModel.transferBetweenWallets(fromId, toId, amt)
-                                    },
-                                    onUpdateWalletBalance = { accId, amt ->
-                                        viewModel.updateWalletBalance(accId, amt)
-                                    },
-                                    onSyncNow = { viewModel.syncCloudNow() },
-                                    onExportMonthlyPdf = { viewModel.exportMonthlyPdf() }
-                                )
-                                AppTab.LAPTOP -> LaptopScreen(
-                                    state = state,
-                                    onOpenSettings = { viewModel.openSettings(true) },
-                                    onTriggerLaptopAction = { action, extras ->
-                                        viewModel.triggerLinuxAction(action, extras)
-                                    },
-                                    onPushClipboard = { viewModel.pushClipboardToLaptop() },
-                                    onPullClipboard = { viewModel.pullClipboardFromLaptop() },
-                                    onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) }
-                                )
-                                AppTab.CHAT -> ChatScreen(
-                                    state = state,
-                                    onQuickTalk = { quickTalkWithPermission() },
-                                    onConnectXiaozhi = { viewModel.connectXiaozhi() },
-                                    onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
-                                    onToggleAutoListen = { viewModel.toggleAutoListen() },
-                                    onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
-                                    onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
-                                    onClearHistory = { viewModel.clearVoiceHistory() },
-                                    onPinWidget = { pinXiaozhiWidget() },
-                                    onOpenCleanup = { viewModel.openDeviceTab(0, true) }
-                                )
-                                AppTab.DEVICE -> DeviceScreen(
-                                    state = state,
-                                    onSelectSubTab = { viewModel.selectDeviceSubTab(it) },
-                                    onRunScan = { viewModel.runStorageScan() },
-                                    onSelectCategory = { viewModel.selectStorageCategory(it) },
-                                    onToggleFile = { viewModel.toggleFileSelection(it) },
-                                    onDeleteSelected = { viewModel.deleteSelectedFiles() },
-                                    onOffloadSelected = { deleteLocal -> viewModel.offloadSelectedToDrive(deleteLocal) },
-                                    onRequestStoragePermission = { requestStoragePermission() },
-                                    onOpenSystemStorageSettings = { openSystemSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) },
-                                    onRefreshRam = { viewModel.refreshRecentApps() },
-                                    onHibernateApp = { pkg, name -> viewModel.launchHibernateForApp(pkg, name) },
-                                    onSetLowRamThreshold = { mb ->
-                                        viewModel.updateAutomationSettings(state.automation.copy(lowRamThresholdMb = mb))
-                                    },
-                                    onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
-                                    onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
-                                )
+                        ) { innerPadding ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                when {
+                                    state.showMealScreen -> MealScreen(
+                                        state = state,
+                                        onBack = { viewModel.openMealScreen(false) },
+                                        onSaveProfile = { viewModel.saveBulkingProfile(it) },
+                                        onLogWeight = { viewModel.logWeight(it) },
+                                        onShuffleMenu = { viewModel.shuffleMealPlan() },
+                                        onLogMeal = { slotId, food, cal, pro, cost, alsoFin ->
+                                            viewModel.logMeal(slotId, food, cal, pro, cost, alsoFin)
+                                        },
+                                        onDeleteMeal = { viewModel.deleteMeal(it) }
+                                    )
+                                    state.showLaptopScreen -> LaptopScreen(
+                                        state = state,
+                                        onBack = { viewModel.openLaptopScreen(false) },
+                                        onOpenSettings = { viewModel.openSettings(true) },
+                                        onTriggerLaptopAction = { action, extras ->
+                                            viewModel.triggerLinuxAction(action, extras)
+                                        },
+                                        onPushClipboard = { viewModel.pushClipboardToLaptop() },
+                                        onPullClipboard = { viewModel.pullClipboardFromLaptop() },
+                                        onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) }
+                                    )
+                                    state.showSecurityScreen -> SecurityScreen(
+                                        state = state,
+                                        onBack = { viewModel.openSecurityScreen(false) },
+                                        onOpenSettings = { viewModel.openSettings(true) },
+                                        onUpdateAutomation = { viewModel.updateAutomationSettings(it) }
+                                    )
+                                    state.showHealthScreen -> DeviceHealthScreen(
+                                        state = state,
+                                        onBack = { viewModel.openHealthScreen(false) },
+                                        onOpenSettings = { viewModel.openSettings(true) },
+                                        onOpenStorage = { viewModel.openDeviceTab(0, true) },
+                                        onOpenRam = { viewModel.openDeviceTab(1, false) },
+                                        onOpenSecurity = { viewModel.openSecurityScreen(true) }
+                                    )
+                                    else -> when (state.selectedTab) {
+                                        AppTab.HOME -> HomeScreen(
+                                            state = state,
+                                            onQuickTalkXiaozhi = { quickTalkWithPermission() },
+                                            onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                            onToggleHideBalance = { viewModel.toggleHideBalance() },
+                                            onOpenMealScreen = { viewModel.openMealScreen(true) },
+                                            onOpenLaptopScreen = { viewModel.openLaptopScreen(true) },
+                                            onOpenSecurityScreen = { viewModel.openSecurityScreen(true) },
+                                            onOpenHealthScreen = { viewModel.openHealthScreen(true) },
+                                            onOpenDeviceSubTab = { subTab, scan -> viewModel.openDeviceTab(subTab, scan) },
+                                            onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
+                                            onOpenTab = { viewModel.selectTab(it) }
+                                        )
+                                        AppTab.STORAGE -> StorageScreen(
+                                            state = state,
+                                            onRunScan = { viewModel.runStorageScan() },
+                                            onSelectCategory = { viewModel.selectStorageCategory(it) },
+                                            onToggleFile = { viewModel.toggleFileSelection(it) },
+                                            onDeleteSelected = { viewModel.deleteSelectedFiles() },
+                                            onOffloadSelected = { deleteLocal -> viewModel.offloadSelectedToDrive(deleteLocal) },
+                                            onRequestStoragePermission = { requestStoragePermission() },
+                                            onOpenSystemStorageSettings = { openSystemSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) }
+                                        )
+                                        AppTab.RAM -> RamScreen(
+                                            state = state,
+                                            onRefreshRam = { viewModel.refreshRecentApps() },
+                                            onHibernateApp = { pkg, name -> viewModel.launchHibernateForApp(pkg, name) },
+                                            onSetLowRamThreshold = { mb ->
+                                                viewModel.updateAutomationSettings(state.automation.copy(lowRamThresholdMb = mb))
+                                            },
+                                            onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
+                                            onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+                                        )
+                                        AppTab.FINANCE -> FinanceScreen(
+                                            state = state,
+                                            onToggleHideBalance = { viewModel.toggleHideBalance() },
+                                            onOpenAddFinance = { viewModel.openAddFinance(true) },
+                                            onDismissAddFinance = { viewModel.openAddFinance(false) },
+                                            onSubmitManualFinance = { amt, dir, merchant, cat, accId ->
+                                                viewModel.addManualFinance(amt, dir, merchant, cat, accId)
+                                            },
+                                            onTransferWallets = { fromId, toId, amt ->
+                                                viewModel.transferBetweenWallets(fromId, toId, amt)
+                                            },
+                                            onUpdateWalletBalance = { accId, amt ->
+                                                viewModel.updateWalletBalance(accId, amt)
+                                            },
+                                            onSyncNow = { viewModel.syncCloudNow() },
+                                            onExportMonthlyPdf = { viewModel.exportMonthlyPdf() },
+                                            onOpenSecurity = { viewModel.openSecurityScreen(true) }
+                                        )
+                                        AppTab.CHAT -> ChatScreen(
+                                            state = state,
+                                            onQuickTalk = { quickTalkWithPermission() },
+                                            onConnectXiaozhi = { viewModel.connectXiaozhi() },
+                                            onDisconnectXiaozhi = { viewModel.disconnectXiaozhi() },
+                                            onToggleAutoListen = { viewModel.toggleAutoListen() },
+                                            onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
+                                            onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
+                                            onClearHistory = { viewModel.clearVoiceHistory() },
+                                            onPinWidget = { pinXiaozhiWidget() },
+                                            onOpenCleanup = { viewModel.openDeviceTab(0, true) },
+                                            onHibernateTopApp = { pkg, name -> viewModel.launchHibernateForApp(pkg, name) }
+                                        )
+                                    }
+                                }
                             }
-                        }
 
-                        if (state.showSettingsModal) {
-                            SettingsModal(
-                                state = state,
-                                onDismiss = { viewModel.openSettings(false) },
-                                onSelectLanguage = { viewModel.setAppLanguage(it) },
-                                onSaveUserName = { viewModel.setUserName(it) },
-                                onSelectThemePreset = { viewModel.setThemePreset(it) },
-                                onSelectPitaStyle = { viewModel.setPitaStyle(it) },
-                                onSelectPitaColor = { viewModel.setPitaColor(it) },
-                                onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
-                                onToggleAutoListen = { viewModel.toggleAutoListen() },
-                                onPinWidget = { pinXiaozhiWidget() },
-                                onSaveConfig = { viewModel.saveCloudConfig(it) },
-                                onTestConnection = { viewModel.testCloudConnection(it) },
-                                onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
-                                onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
-                                onSaveXiaozhiOtaUrl = { viewModel.saveXiaozhiOtaUrl(it) },
-                                onConnectXiaozhi = {
-                                    viewModel.selectTab(AppTab.CHAT)
-                                    viewModel.connectXiaozhi()
-                                },
-                                onOpenStoragePermission = { requestStoragePermission() },
-                                onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
-                                onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
-                                onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
-                                onRequestPostNotification = { requestPostNotificationPermission() },
-                                onRequestRecordAudio = { recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                                onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
-                                onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() }
-                            )
+                            if (state.showSettingsModal) {
+                                SettingsModal(
+                                    state = state,
+                                    onDismiss = { viewModel.openSettings(false) },
+                                    onToggleTheme = { viewModel.toggleTheme() },
+                                    onSelectLanguage = { viewModel.setAppLanguage(it) },
+                                    onSaveUserName = { viewModel.setUserName(it) },
+                                    onSelectThemePreset = { viewModel.setThemePreset(it) },
+                                    onSelectPitaStyle = { viewModel.setPitaStyle(it) },
+                                    onSelectPitaColor = { viewModel.setPitaColor(it) },
+                                    onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
+                                    onToggleAutoListen = { viewModel.toggleAutoListen() },
+                                    onPinWidget = { pinXiaozhiWidget() },
+                                    onSaveConfig = { viewModel.saveCloudConfig(it) },
+                                    onTestConnection = { viewModel.testCloudConnection(it) },
+                                    onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
+                                    onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
+                                    onSaveXiaozhiOtaUrl = { viewModel.saveXiaozhiOtaUrl(it) },
+                                    onConnectXiaozhi = {
+                                        viewModel.selectTab(AppTab.CHAT)
+                                        viewModel.connectXiaozhi()
+                                    },
+                                    onOpenStoragePermission = { requestStoragePermission() },
+                                    onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
+                                    onOpenNotificationAccess = { openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                                    onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
+                                    onRequestPostNotification = { requestPostNotificationPermission() },
+                                    onRequestRecordAudio = { recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                                    onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
+                                    onDownloadUpdate = { viewModel.downloadAndPrepareUpdate() },
+                                    onReplayOnboarding = { viewModel.openOnboarding() }
+                                )
+                            }
                         }
                     }
                 }
@@ -457,7 +496,6 @@ private fun PersistentMusicBar(
     onCycleSleepTimer: () -> Unit,
     onStop: () -> Unit
 ) {
-    val colors = LocalPocketColors.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -475,11 +513,7 @@ private fun PersistentMusicBar(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (nowPlaying.isLoading) {
-                        tr("Memuat musik...", "Loading music...")
-                    } else {
-                        nowPlaying.title.ifBlank { tr("Musik Pita", "Pita Music") }
-                    },
+                    text = if (nowPlaying.isLoading) tr("Memuat musik...", "Loading music...") else nowPlaying.title.ifBlank { tr("Musik Pita", "Pita Music") },
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
                     maxLines = 1,
@@ -489,10 +523,7 @@ private fun PersistentMusicBar(
                     text = when {
                         nowPlaying.isLoading -> tr("Menyiapkan audio latar belakang", "Preparing background audio")
                         nowPlaying.isPaused -> tr("Dijeda · Aktif di latar belakang", "Paused · Active in background")
-                        nowPlaying.sleepTimerMinutes > 0 -> tr(
-                            "Diputar · Mati dalam ${nowPlaying.sleepTimerMinutes}m",
-                            "Playing · Stops in ${nowPlaying.sleepTimerMinutes}m"
-                        )
+                        nowPlaying.sleepTimerMinutes > 0 -> tr("Diputar · Mati dalam ${nowPlaying.sleepTimerMinutes}m", "Playing · Stops in ${nowPlaying.sleepTimerMinutes}m")
                         else -> tr("Sedang diputar · Tetap bunyi di Home", "Playing · Keeps playing on Home")
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -526,6 +557,7 @@ private fun PersistentMusicBar(
 private fun EditorialTopBar(
     isDark: Boolean,
     onToggleTheme: () -> Unit,
+    onOpenHealth: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val colors = LocalPocketColors.current
@@ -537,7 +569,6 @@ private fun EditorialTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Signature PocketCare + Droplet Wordmark (exact match to mockups #2 & #3)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -555,14 +586,25 @@ private fun EditorialTopBar(
             )
         }
 
-        // Circular Editorial Hairline Icon Buttons (Theme toggle + More/Settings)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, CircleShape)
+                    .clickable(onClick = onOpenHealth)
+                    .semantics { contentDescription = "Device Health" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = colors.textPrimary)
+            }
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
                     .clip(CircleShape)
                     .background(colors.surface)
                     .border(1.dp, colors.border, CircleShape)
@@ -570,15 +612,12 @@ private fun EditorialTopBar(
                     .semantics { contentDescription = "Toggle theme" },
                 contentAlignment = Alignment.Center
             ) {
-                if (isDark) {
-                    SunGlyph(color = colors.textPrimary)
-                } else {
-                    MoonGlyph(color = colors.textPrimary, modifier = Modifier.size(17.dp))
-                }
+                if (isDark) SunGlyph(color = colors.textPrimary)
+                else MoonGlyph(color = colors.textPrimary, modifier = Modifier.size(16.dp))
             }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
                     .background(colors.surface)
                     .border(1.dp, colors.border, CircleShape)
@@ -586,12 +625,7 @@ private fun EditorialTopBar(
                     .semantics { contentDescription = "Settings" },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "···",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colors.textPrimary
-                )
+                Text("···", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = colors.textPrimary)
             }
         }
     }
@@ -599,7 +633,7 @@ private fun EditorialTopBar(
 
 @Composable
 private fun SunGlyph(color: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
+    Canvas(modifier = Modifier.size(17.dp)) {
         val w = size.width
         val h = size.height
         val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round)
@@ -637,7 +671,7 @@ private fun FloatingEditorialDock(
                 .clip(RoundedCornerShape(32.dp))
                 .background(dockBg)
                 .border(1.dp, dockBorder, RoundedCornerShape(32.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -671,7 +705,7 @@ private fun FloatingEditorialDock(
                         }
                         Text(
                             text = tab.labelFor(lang),
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) Color.White else Color(0xFF8C8C96),
                             maxLines = 1,

@@ -398,53 +398,8 @@ fun TabGlyph(
                 drawLine(color, Offset(w * 0.60f, h * 0.86f), Offset(w * 0.60f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
                 drawLine(color, Offset(w * 0.40f, h * 0.62f), Offset(w * 0.60f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
             }
-            AppTab.FINANCE -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.14f, h * 0.24f),
-                    size = Size(w * 0.72f, h * 0.54f),
-                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
-                    style = stroke
-                )
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.56f, h * 0.42f),
-                    size = Size(w * 0.30f, h * 0.20f),
-                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                    style = stroke
-                )
-                drawCircle(color = color, radius = w * 0.045f, center = Offset(w * 0.68f, h * 0.52f))
-            }
-            AppTab.LAPTOP -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(w * 0.18f, h * 0.22f),
-                    size = Size(w * 0.64f, h * 0.46f),
-                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
-                    style = stroke
-                )
-                drawLine(color, Offset(w * 0.08f, h * 0.78f), Offset(w * 0.92f, h * 0.78f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
-            }
-                AppTab.CHAT -> {
-                    // Clean microphone glyph matching the editorial Pita bottom bar
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(w * 0.34f, h * 0.14f),
-                        size = Size(w * 0.32f, h * 0.44f),
-                        cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
-                        style = stroke
-                    )
-                    val cup = Path().apply {
-                        moveTo(w * 0.22f, h * 0.46f)
-                        quadraticTo(w * 0.22f, h * 0.74f, w * 0.50f, h * 0.74f)
-                        quadraticTo(w * 0.78f, h * 0.74f, w * 0.78f, h * 0.46f)
-                    }
-                    drawPath(cup, color = color, style = stroke)
-                    drawLine(color, Offset(w * 0.50f, h * 0.74f), Offset(w * 0.50f, h * 0.88f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
-                    drawLine(color, Offset(w * 0.34f, h * 0.88f), Offset(w * 0.66f, h * 0.88f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
-                }
-            AppTab.DEVICE -> {
-                // Clean layered storage / device cylinder glyph
+            AppTab.STORAGE -> {
+                // Clean layered storage cylinder glyph
                 drawOval(
                     color = color,
                     topLeft = Offset(w * 0.20f, h * 0.16f),
@@ -463,6 +418,56 @@ fun TabGlyph(
                 }
                 drawPath(mid, color = color, style = stroke)
                 drawPath(bot, color = color, style = stroke)
+            }
+            AppTab.RAM -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.25f, h * 0.25f),
+                    size = Size(w * 0.50f, h * 0.50f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    style = stroke
+                )
+                for (p in listOf(0.38f, 0.62f)) {
+                    drawLine(color, Offset(w * p, h * 0.09f), Offset(w * p, h * 0.22f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * p, h * 0.78f), Offset(w * p, h * 0.91f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.09f, h * p), Offset(w * 0.22f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.78f, h * p), Offset(w * 0.91f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                }
+            }
+            AppTab.FINANCE -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.14f, h * 0.24f),
+                    size = Size(w * 0.72f, h * 0.54f),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+                    style = stroke
+                )
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.56f, h * 0.42f),
+                    size = Size(w * 0.30f, h * 0.20f),
+                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+                    style = stroke
+                )
+                drawCircle(color = color, radius = w * 0.045f, center = Offset(w * 0.68f, h * 0.52f))
+            }
+            AppTab.CHAT -> {
+                // Clean microphone glyph matching the editorial Pita bottom bar
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.34f, h * 0.14f),
+                    size = Size(w * 0.32f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+                    style = stroke
+                )
+                val cup = Path().apply {
+                    moveTo(w * 0.22f, h * 0.46f)
+                    quadraticTo(w * 0.22f, h * 0.74f, w * 0.50f, h * 0.74f)
+                    quadraticTo(w * 0.78f, h * 0.74f, w * 0.78f, h * 0.46f)
+                }
+                drawPath(cup, color = color, style = stroke)
+                drawLine(color, Offset(w * 0.50f, h * 0.74f), Offset(w * 0.50f, h * 0.88f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.34f, h * 0.88f), Offset(w * 0.66f, h * 0.88f), strokeWidth = w * 0.095f, cap = StrokeCap.Round)
             }
         }
     }

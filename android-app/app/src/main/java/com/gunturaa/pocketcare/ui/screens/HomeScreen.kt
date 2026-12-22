@@ -64,6 +64,9 @@ fun HomeScreen(
     onDisconnectXiaozhi: () -> Unit,
     onToggleHideBalance: () -> Unit,
     onOpenMealScreen: () -> Unit,
+    onOpenLaptopScreen: () -> Unit,
+    onOpenSecurityScreen: () -> Unit,
+    onOpenHealthScreen: () -> Unit,
     onOpenDeviceSubTab: (subTab: Int, triggerScan: Boolean) -> Unit,
     onDownloadUpdate: () -> Unit,
     onOpenTab: (AppTab) -> Unit
@@ -221,7 +224,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            TabGlyph(tab = AppTab.DEVICE, color = heroMuted, modifier = Modifier.size(16.dp))
+                            TabGlyph(tab = AppTab.STORAGE, color = heroMuted, modifier = Modifier.size(16.dp))
                             Text(
                                 text = tr("PENYIMPANAN", "STORAGE"),
                                 style = MaterialTheme.typography.labelMedium,
@@ -557,11 +560,31 @@ fun HomeScreen(
                     badgeText = "PC",
                     title = tr("Remote Laptop Linux", "Linux Laptop Remote"),
                     subtitle = if (state.linuxConfig.isConfigured) {
-                        tr("Terhubung · Musik, Volume, Slide, File", "Connected · Music, Volume, Slides, Files")
+                        tr("Terhubung · Musik, Volume, Slide, Kirim File", "Connected · Music, Volume, Slides, Files")
                     } else {
                         tr("Belum diatur · Ketuk untuk atur", "Not configured · Tap to set up")
                     },
-                    onClick = { onOpenTab(AppTab.LAPTOP) }
+                    onClick = onOpenLaptopScreen
+                )
+                HorizontalDivider(color = colors.border, thickness = 1.dp)
+
+                AttentionEditorialRow(
+                    badgeText = "SEC",
+                    title = tr("Penjaga Keamanan & Phishing", "Security & Phishing Guard"),
+                    subtitle = if (state.securityAlerts.isEmpty()) {
+                        tr("Aktif menjaga WhatsApp, SMS & APK", "Protecting WhatsApp, SMS & APKs")
+                    } else {
+                        tr("${state.securityAlerts.size} peringatan tercatat", "${state.securityAlerts.size} alerts recorded")
+                    },
+                    onClick = onOpenSecurityScreen
+                )
+                HorizontalDivider(color = colors.border, thickness = 1.dp)
+
+                AttentionEditorialRow(
+                    badgeText = "HP",
+                    title = tr("Kesehatan Perangkat", "Device Health Score"),
+                    subtitle = tr("Skor baterai, RAM, memori & rekomendasi", "Battery, RAM, storage score & tips"),
+                    onClick = onOpenHealthScreen
                 )
             }
         }

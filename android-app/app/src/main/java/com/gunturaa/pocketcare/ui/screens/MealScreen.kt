@@ -3,6 +3,7 @@ package com.gunturaa.pocketcare.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,14 +14,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,14 +39,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.gunturaa.pocketcare.core.BulkingPlanner
 import com.gunturaa.pocketcare.core.ByteFormatter
@@ -53,14 +59,10 @@ import com.gunturaa.pocketcare.data.AppLanguage
 import com.gunturaa.pocketcare.data.BulkingProfile
 import com.gunturaa.pocketcare.data.WeightLogEntry
 import com.gunturaa.pocketcare.ui.PocketUiState
-import com.gunturaa.pocketcare.ui.components.InstrumentBar
-import com.gunturaa.pocketcare.ui.components.MonoValueText
+import com.gunturaa.pocketcare.ui.components.EditorialEyebrow
 import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
-import com.gunturaa.pocketcare.ui.components.SectionHeader
-import com.gunturaa.pocketcare.ui.components.StampKind
-import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.theme.LocalAppLang
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.tr
@@ -90,6 +92,9 @@ fun MealScreen(
     val completedSlots = remember(state.todayMeals) {
         state.todayMeals.map { it.slotId }.toSet()
     }
+    val nextMeal = remember(plan, completedSlots) {
+        plan.firstOrNull { !completedSlots.contains(it.slot.id) } ?: plan.last()
+    }
 
     var autoLogFinance by remember { mutableStateOf(true) }
     var showProfileDialog by remember { mutableStateOf(false) }
@@ -97,308 +102,385 @@ fun MealScreen(
     var showCustomMealDialog by remember { mutableStateOf(false) }
     var confirmingMeal by remember { mutableStateOf<MealSuggestion?>(null) }
 
+    val budgetRp = profile.dailyBudgetRp.toLong().coerceAtLeast(1L)
+    val budgetFrac = (eatenCost.toFloat() / budgetRp.toFloat()).coerceIn(0f, 1f)
+    val remainingBudget = (budgetRp - eatenCost).coerceAtLeast(0L)
+    val remainingSlots = (plan.size - completedSlots.size).coerceAtLeast(0)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Subpage Header
+        // 1. Subpage Header (< Back | Atur Makan | Target BB)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onBack) {
-                    Text(tr("< Beranda", "< Home"), color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("<", color = colors.textPrimary, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    text = tr("Atur Makan", "Bulking Plan"),
+                    text = tr("Atur Makan", "Meal Planner"),
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = colors.textPrimary
                 )
-                TextButton(onClick = { showProfileDialog = true }) {
-                    Text(tr("Target BB", "Target"), color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, RoundedCornerShape(18.dp))
+                        .clickable { showProfileDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(tr("Target BB", "Target"), style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
                 }
             }
         }
 
-        // Gradient Bulking Progress Hero Card
+        // 2. Editorial Headline ("Jangan lupa makan, bos." exact match to 07-atur-makan.webp!)
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
-                    .padding(20.dp)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                EditorialEyebrow(text = tr("PENGINGAT MAKAN", "MEAL REMINDER"), withLeadingDash = true)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = tr("Jangan lupa\nmakan, bos.", "Don't forget\nto eat, boss."),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.textPrimary
+                )
+            }
+        }
+
+        // 3. Signature Pita Holding Rice Bowl + Next Meal Obsidian Hero Card (exact match to 07-atur-makan.webp!)
+        item {
+            val nextSlotLabel = if (lang == AppLanguage.EN) nextMeal.slot.labelEn else nextMeal.slot.label
+            val nextDone = completedSlots.contains(nextMeal.slot.id)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "BB ${formatKg(profile.currentWeightKg)} -> ${formatKg(profile.targetWeightKg)} kg",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFA09FA6)
-                        )
-                        StatusTag(
-                            label = if (eatenCal >= targetCal) tr("Target Tercapai", "Goal Reached") else "Surplus +400",
-                            kind = if (eatenCal >= targetCal) StampKind.SUCCESS else StampKind.NEUTRAL
-                        )
-                    }
+                PitaBowlMascot(modifier = Modifier.size(104.dp))
 
-                    Spacer(Modifier.height(10.dp))
-                    MonoValueText(
-                        text = "$eatenCal / $targetCal kkal",
-                        fontSizeSp = 24,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    InstrumentBar(
-                        fraction = eatenCal.toFloat() / targetCal.coerceAtLeast(1).toFloat(),
-                        barHeight = 8.dp,
-                        onInverted = true
-                    )
-
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(if (colors.isDark) colors.surface else Color(0xFF0E0E10))
+                        .border(1.dp, if (colors.isDark) colors.border else Color.Transparent, RoundedCornerShape(26.dp))
+                        .padding(18.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = nextSlotLabel.uppercase(),
+                                fontSize = 11.sp,
+                                letterSpacing = 1.2.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFA09FA6)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = if (nextDone) tr("Selesai", "Done") else tr("Berikutnya", "Next"),
+                                    fontSize = 10.sp,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Protein: ${eatenPro}g / ${targetPro}g",
+                            text = nextMeal.slot.suggestedTime.replace(":", "."),
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-1.4).sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "${nextMeal.title} · ${ByteFormatter.formatRupiah(nextMeal.estCostRp.toLong())}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFEDE9FE)
+                            color = Color(0xFFC4C3CA),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "${tr("Biaya", "Spent")}: ${ByteFormatter.formatRupiah(eatenCost)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFEDE9FE)
-                        )
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PrimaryActionButton(
-                            text = tr("+ Makan", "+ Meal"),
-                            onInverted = true,
-                            onClick = { showCustomMealDialog = true },
-                            modifier = Modifier.weight(1.05f)
-                        )
-                        SecondaryActionButton(
-                            text = tr("+ Timbang", "+ Weight"),
-                            onInverted = true,
-                            onClick = { showWeightDialog = true },
-                            modifier = Modifier.weight(1.05f)
-                        )
-                        SecondaryActionButton(
-                            text = tr("Acak", "Shuffle"),
-                            onInverted = true,
-                            onClick = onShuffleMenu,
-                            modifier = Modifier.weight(0.85f)
-                        )
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Color.White)
+                                .clickable { confirmingMeal = nextMeal },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (nextDone) tr("✓ Tambah Porsi", "+ Log Another") else tr("✓ Sudah makan", "✓ Eaten"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0E0E10)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Weekly Weight Progression Chart Card
+        // 4. Jogja Budget Tier Pills (Rp35rb Masak | Rp50rb Warteg | Rp70rb Max) + Shuffle + Timbang
         item {
-            WeightProgressCard(
-                logs = state.weightLogs,
-                currentKg = profile.currentWeightKg,
-                targetKg = profile.targetWeightKg,
-                onLogWeightClick = { showWeightDialog = true }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (tier in BulkingPlanner.BUDGET_TIERS) {
+                        val active = profile.dailyBudgetRp == tier
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .clip(RoundedCornerShape(19.dp))
+                                .background(if (active) colors.accent else colors.surface)
+                                .border(1.dp, if (active) colors.accent else colors.border, RoundedCornerShape(19.dp))
+                                .clickable { onSaveProfile(profile.copy(dailyBudgetRp = tier)) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = BulkingPlanner.tierLabel(tier),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) colors.onAccent else colors.textPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryActionButton(text = tr("Acak Menu", "Shuffle"), onClick = onShuffleMenu, modifier = Modifier.weight(1f))
+                    SecondaryActionButton(text = tr("+ Catat Bebas", "+ Custom"), onClick = { showCustomMealDialog = true }, modifier = Modifier.weight(1f))
+                    PrimaryActionButton(text = tr("+ Timbang", "+ Weigh"), onClick = { showWeightDialog = true }, modifier = Modifier.weight(1f))
+                }
+            }
         }
 
-        // Realistic Jogja Daily Budget Selector (Rp35rb Masak / Rp50rb Warteg / Rp70rb Max)
-        item {
-            SectionHeader(
-                title = tr("Budget Harian (Patokan Jogja)", "Daily Budget (Jogja Rates)"),
-                subtitle = tr("Harga real warmindo/warteg atau masak stok kos", "Realistic local canteen or self-cook rates")
-            )
-        }
+        // 5. "JADWAL HARI INI" Timeline (exact match to 07-atur-makan.webp!)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                for (budget in BulkingPlanner.BUDGET_TIERS) {
-                    val label = when (budget) {
-                        35_000 -> tr("35rb Masak", "35k Cook")
-                        50_000 -> tr("50rb Warteg", "50k Local")
-                        else -> "70rb Max"
-                    }
-                    if (profile.dailyBudgetRp == budget) {
-                        PrimaryActionButton(text = label, onClick = {}, modifier = Modifier.weight(1f))
-                    } else {
-                        SecondaryActionButton(
-                            text = label,
-                            onClick = { onSaveProfile(profile.copy(dailyBudgetRp = budget)) },
-                            modifier = Modifier.weight(1f)
-                        )
+                EditorialEyebrow(text = tr("JADWAL HARI INI", "TODAY'S SCHEDULE"))
+                Text(
+                    text = "$eatenCal / $targetCal kcal · ${eatenPro}g/${targetPro}g P",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
+        items(plan, key = { it.slot.id }) { meal ->
+            val done = completedSlots.contains(meal.slot.id)
+            val isNext = meal.slot.id == nextMeal.slot.id && !done
+            val slotTitle = if (lang == AppLanguage.EN) meal.slot.labelEn else meal.slot.label
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (isNext) colors.surfaceVariant else colors.surface)
+                    .border(1.dp, if (isNext) colors.accent.copy(alpha = 0.35f) else colors.border, RoundedCornerShape(18.dp))
+                    .clickable { confirmingMeal = meal }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = meal.slot.suggestedTime.replace(":", "."),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.width(42.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = slotTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "${meal.title} · ${meal.calories} kcal",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isNext) colors.accent else colors.surfaceVariant)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = ByteFormatter.formatRupiah(meal.estCostRp.toLong()),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isNext) colors.onAccent else colors.textPrimary
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(if (done) colors.accent else Color.Transparent)
+                        .border(1.5.dp, if (done) colors.accent else colors.border, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (done) {
+                        Text("✓", color = colors.onAccent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    } else if (isNext) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(colors.accent))
                     }
                 }
             }
         }
 
-        // Auto-log finance toggle
+        // 6. Bottom Daily Budget Card (exact match to 07-atur-makan.webp!)
         item {
-            PocketCard(radius = 18.dp, padding = 14.dp) {
+            PocketCard(radius = 22.dp, padding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = tr("Sekalian catat ke Keuangan", "Also log cost to Finance"),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            text = tr("Harga bisa disesuaikan saat klik Sudah Makan", "You can edit the exact price when logging"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Switch(checked = autoLogFinance, onCheckedChange = { autoLogFinance = it })
-                }
-            }
-        }
-
-        // 5x Daily Meal Schedule Checklist
-        item {
-            SectionHeader(title = tr("Jadwal Makan 5x Sehari", "5x Daily Meal Plan"))
-        }
-
-        items(plan, key = { it.slot.id }) { item ->
-            val isDone = completedSlots.contains(item.slot.id)
-            val slotLabel = if (lang == AppLanguage.EN) item.slot.labelEn else item.slot.label
-            PocketCard(radius = 20.dp, padding = 16.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "$slotLabel · ${item.slot.suggestedTime}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textSecondary
-                    )
-                    if (isDone) {
-                        StatusTag(label = tr("Sudah", "Done"), kind = StampKind.SUCCESS)
-                    } else {
-                        Text(
-                            text = "~${ByteFormatter.formatRupiah(item.estCostRp.toLong())}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = item.detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${item.calories} kkal · ${item.proteinG}g protein",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
-                    )
-                    if (!isDone) {
-                        PrimaryActionButton(
-                            text = tr("Sudah Makan", "Log Meal"),
-                            onClick = { confirmingMeal = item }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Logged today
-        if (state.todayMeals.isNotEmpty()) {
-            item {
-                SectionHeader(title = tr("Tercatat Hari Ini", "Logged Today"))
-            }
-            items(state.todayMeals, key = { it.id }) { meal ->
-                PocketCard(radius = 18.dp, padding = 14.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Text(tr("Budget makan hari ini", "Today's meal budget"), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = meal.foodName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                text = ByteFormatter.formatRupiah(budgetRp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "${meal.calories} kkal · ${meal.proteinG}g protein" +
-                                    if (meal.costRp > 0L) " · ${ByteFormatter.formatRupiah(meal.costRp)}" else "",
+                                text = tr("/ terpakai ${ByteFormatter.formatRupiah(eatenCost)}", "/ spent ${ByteFormatter.formatRupiah(eatenCost)}"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary
                             )
                         }
-                        TextButton(onClick = { onDeleteMeal(meal.id) }) {
-                            Text(tr("Hapus", "Remove"), color = colors.danger)
-                        }
+                    }
+                    Text(
+                        text = "${(budgetFrac * 100).toInt()}%",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(colors.surfaceVariant)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(budgetFrac)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(colors.accent)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = tr(
+                        "Sisa ${ByteFormatter.formatRupiah(remainingBudget)} untuk $remainingSlots waktu makan · BB ${profile.currentWeightKg} -> ${profile.targetWeightKg} kg",
+                        "${ByteFormatter.formatRupiah(remainingBudget)} left for $remainingSlots meals · ${profile.currentWeightKg} -> ${profile.targetWeightKg} kg"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            }
+        }
+
+        // 7. Weekly Weight Progress Chart (preserved from v3.0!)
+        if (state.weightLogs.isNotEmpty()) {
+            item {
+                WeightProgressCard(
+                    logs = state.weightLogs,
+                    targetKg = profile.targetWeightKg
+                )
+            }
+        }
+
+        // Logged Meals Today (with delete button)
+        if (state.todayMeals.isNotEmpty()) {
+            item {
+                EditorialEyebrow(text = tr("SUDAH DIMAKAN HARI INI", "LOGGED TODAY"))
+            }
+            items(state.todayMeals, key = { it.id }) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(item.foodName, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                        Text(
+                            "${item.calories} kcal · ${item.proteinG}g P · ${ByteFormatter.formatRupiah(item.costRp)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                    TextButton(onClick = { onDeleteMeal(item.id) }) {
+                        Text(tr("Hapus", "Remove"), color = colors.danger)
                     }
                 }
             }
         }
     }
 
-    val mealToConfirm = confirmingMeal
-    if (mealToConfirm != null) {
+    confirmingMeal?.let { meal ->
         ConfirmMealPriceDialog(
-            suggestion = mealToConfirm,
-            defaultLogFinance = autoLogFinance,
+            meal = meal,
+            autoLogFinance = autoLogFinance,
+            onToggleAutoFinance = { autoLogFinance = it },
             onDismiss = { confirmingMeal = null },
-            onConfirm = { realCost, logFin ->
-                onLogMeal(
-                    mealToConfirm.slot.id,
-                    mealToConfirm.title,
-                    mealToConfirm.calories,
-                    mealToConfirm.proteinG,
-                    realCost,
-                    logFin
-                )
+            onConfirm = { realCost ->
+                onLogMeal(meal.slot.id, meal.title, meal.calories, meal.proteinG, realCost, autoLogFinance)
                 confirmingMeal = null
             }
         )
     }
 
     if (showProfileDialog) {
-        EditBulkingProfileDialog(
+        BulkingProfileDialog(
             profile = profile,
             onDismiss = { showProfileDialog = false },
-            onSave = { updated ->
-                onSaveProfile(updated)
+            onSave = {
+                onSaveProfile(it)
                 showProfileDialog = false
             }
         )
@@ -406,21 +488,21 @@ fun MealScreen(
 
     if (showWeightDialog) {
         LogWeightDialog(
-            currentKg = profile.currentWeightKg,
+            currentWeightKg = profile.currentWeightKg,
             onDismiss = { showWeightDialog = false },
-            onSave = { kg ->
-                onLogWeight(kg)
+            onSave = {
+                onLogWeight(it)
                 showWeightDialog = false
             }
         )
     }
 
     if (showCustomMealDialog) {
-        AddCustomMealDialog(
-            defaultLogFinance = autoLogFinance,
+        CustomMealDialog(
+            autoLogFinance = autoLogFinance,
             onDismiss = { showCustomMealDialog = false },
-            onSubmit = { name, cal, pro, cost, logFin ->
-                onLogMeal("CUSTOM", name, cal, pro, cost, logFin)
+            onSave = { name, cal, pro, cost ->
+                onLogMeal("CUSTOM", name, cal, pro, cost, autoLogFinance)
                 showCustomMealDialog = false
             }
         )
@@ -428,127 +510,144 @@ fun MealScreen(
 }
 
 @Composable
-private fun WeightProgressCard(
-    logs: List<WeightLogEntry>,
-    currentKg: Float,
-    targetKg: Float,
-    onLogWeightClick: () -> Unit
-) {
-    val colors = LocalPocketColors.current
-    PocketCard(radius = 22.dp, padding = 16.dp) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = tr("Grafik Berat Badan", "Weight Trend"),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.textPrimary
-                )
-                val diff = (targetKg - currentKg).coerceAtLeast(0f)
-                Text(
-                    text = tr(
-                        "Sekarang ${formatKg(currentKg)} kg · Kurang ${formatKg(diff)} kg lagi",
-                        "Now ${formatKg(currentKg)} kg · ${formatKg(diff)} kg to goal"
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-            }
-            TextButton(onClick = onLogWeightClick) {
-                Text(tr("+ Timbang", "+ Log"), color = colors.accent, fontWeight = FontWeight.Bold)
-            }
+private fun PitaBowlMascot(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.48f
+        // Ground shadow
+        drawOval(
+            color = Color.Black.copy(alpha = 0.14f),
+            topLeft = Offset(cx - w * 0.28f, h * 0.86f),
+            size = Size(w * 0.56f, h * 0.09f)
+        )
+        // Glossy 3D obsidian droplet body
+        val droplet = Path().apply {
+            moveTo(cx + w * 0.04f, h * 0.08f)
+            cubicTo(cx + w * 0.14f, h * 0.24f, cx + w * 0.34f, h * 0.42f, cx + w * 0.32f, h * 0.64f)
+            cubicTo(cx + w * 0.30f, h * 0.81f, cx + w * 0.16f, h * 0.86f, cx, h * 0.86f)
+            cubicTo(cx - w * 0.18f, h * 0.86f, cx - w * 0.34f, h * 0.78f, cx - w * 0.35f, h * 0.60f)
+            cubicTo(cx - w * 0.36f, h * 0.40f, cx - w * 0.14f, h * 0.20f, cx + w * 0.04f, h * 0.08f)
+            close()
         }
-        Spacer(Modifier.height(10.dp))
-        val points = if (logs.size >= 2) logs.map { it.weightKg } else listOf(currentKg, currentKg)
-        val minW = (points.minOrNull() ?: currentKg) - 1.5f
-        val maxW = maxOf(points.maxOrNull() ?: currentKg, targetKg) + 1.0f
-        val span = (maxW - minW).coerceAtLeast(1f)
-        val accentColor = colors.accent
-        val guideColor = colors.border
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(74.dp)
-        ) {
-            val w = size.width
-            val h = size.height
-            val targetY = h - ((targetKg - minW) / span) * h
-            drawLine(
-                color = guideColor,
-                start = Offset(0f, targetY),
-                end = Offset(w, targetY),
-                strokeWidth = 2f
+        drawPath(
+            droplet,
+            brush = Brush.radialGradient(
+                listOf(Color(0xFF3E3E48), Color(0xFF141418), Color(0xFF050507)),
+                center = Offset(cx - w * 0.12f, h * 0.36f),
+                radius = w * 0.52f
             )
-            val path = Path()
-            val stepX = if (points.size > 1) w / (points.size - 1) else w
-            points.forEachIndexed { idx, kg ->
-                val x = idx * stepX
-                val y = h - ((kg - minW) / span) * h
-                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        )
+        // Happy curved ^ ^ eyes
+        val eyeStroke = Stroke(width = w * 0.045f, cap = StrokeCap.Round)
+        for (ex in listOf(cx - w * 0.11f, cx + w * 0.10f)) {
+            val arc = Path().apply {
+                moveTo(ex - w * 0.055f, h * 0.47f)
+                quadraticTo(ex, h * 0.39f, ex + w * 0.055f, h * 0.47f)
             }
-            drawPath(path, color = accentColor, style = Stroke(width = 6f, cap = StrokeCap.Round))
-            points.forEachIndexed { idx, kg ->
-                val x = idx * stepX
-                val y = h - ((kg - minW) / span) * h
-                drawCircle(color = accentColor, radius = 8f, center = Offset(x, y))
-            }
+            drawPath(arc, color = Color.White, style = eyeStroke)
         }
+        // Cute smile
+        val smile = Path().apply {
+            moveTo(cx - w * 0.045f, h * 0.53f)
+            quadraticTo(cx, h * 0.57f, cx + w * 0.045f, h * 0.53f)
+        }
+        drawPath(smile, color = Color.White, style = Stroke(width = w * 0.028f, cap = StrokeCap.Round))
+
+        // Chopsticks sticking out right
+        drawLine(Color(0xFF1A1A1E), Offset(cx + w * 0.18f, h * 0.67f), Offset(cx + w * 0.44f, h * 0.50f), strokeWidth = w * 0.032f, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1A1A1E), Offset(cx + w * 0.20f, h * 0.70f), Offset(cx + w * 0.46f, h * 0.57f), strokeWidth = w * 0.032f, cap = StrokeCap.Round)
+
+        // Steaming white rice mound
+        drawOval(
+            color = Color(0xFFFDFCF9),
+            topLeft = Offset(cx - w * 0.14f, h * 0.58f),
+            size = Size(w * 0.42f, h * 0.19f)
+        )
+        // Ceramic bowl
+        val bowl = Path().apply {
+            moveTo(cx - w * 0.16f, h * 0.68f)
+            lineTo(cx + w * 0.30f, h * 0.68f)
+            cubicTo(cx + w * 0.27f, h * 0.85f, cx - w * 0.13f, h * 0.85f, cx - w * 0.16f, h * 0.68f)
+            close()
+        }
+        drawPath(bowl, color = Color(0xFFE8E4DC))
+        drawPath(bowl, color = Color(0xFF1A1A1E), style = Stroke(width = w * 0.025f, join = StrokeJoin.Round))
     }
 }
 
-private fun formatKg(v: Float): String {
-    return if (v % 1f == 0f) v.toInt().toString() else "%.1f".format(v)
+@Composable
+private fun WeightProgressCard(logs: List<WeightLogEntry>, targetKg: Float) {
+    val colors = LocalPocketColors.current
+    val ordered = remember(logs) { logs.takeLast(10) }
+    val latest = ordered.last().weightKg
+    val first = ordered.first().weightKg
+    val delta = latest - first
+
+    PocketCard(radius = 22.dp, padding = 16.dp) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(tr("Progres Berat Badan", "Weight Progress"), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            Text(
+                text = "${if (delta >= 0f) "+" else ""}${"%.1f".format(delta)} kg",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (delta >= 0f) colors.success else colors.warning
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Canvas(modifier = Modifier.fillMaxWidth().height(90.dp)) {
+            val minW = (ordered.minOf { it.weightKg } - 1f)
+            val maxW = (maxOf(ordered.maxOf { it.weightKg }, targetKg) + 1f)
+            val span = (maxW - minW).coerceAtLeast(1f)
+            val stepX = if (ordered.size > 1) size.width / (ordered.size - 1) else size.width / 2f
+            val path = Path()
+            ordered.forEachIndexed { idx, entry ->
+                val x = if (ordered.size == 1) size.width / 2f else idx * stepX
+                val y = size.height - ((entry.weightKg - minW) / span) * size.height
+                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color = colors.textPrimary, style = Stroke(width = 4f, cap = StrokeCap.Round))
+            ordered.forEachIndexed { idx, entry ->
+                val x = if (ordered.size == 1) size.width / 2f else idx * stepX
+                val y = size.height - ((entry.weightKg - minW) / span) * size.height
+                drawCircle(color = colors.textPrimary, radius = 6f, center = Offset(x, y))
+            }
+        }
+    }
 }
 
 @Composable
 private fun ConfirmMealPriceDialog(
-    suggestion: MealSuggestion,
-    defaultLogFinance: Boolean,
+    meal: MealSuggestion,
+    autoLogFinance: Boolean,
+    onToggleAutoFinance: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (costRp: Long, logFinance: Boolean) -> Unit
+    onConfirm: (Long) -> Unit
 ) {
     val colors = LocalPocketColors.current
-    var costText by remember(suggestion) { mutableStateOf(suggestion.estCostRp.toString()) }
-    var logFin by remember { mutableStateOf(defaultLogFinance) }
-
+    var costText by remember(meal) { mutableStateOf(meal.estCostRp.toString()) }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border)
-        ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = colors.surface, border = BorderStroke(1.dp, colors.border)) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(suggestion.title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                Text(
-                    "${suggestion.calories} kkal · ${suggestion.proteinG}g protein",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
+                Text(tr("Catat Makan", "Log Meal"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
+                Text("${meal.title} (${meal.calories} kcal · ${meal.proteinG}g P)", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 OutlinedTextField(
                     value = costText,
                     onValueChange = { costText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text(tr("Harga real yang dibayar (Rp)", "Actual cost paid (Rp)")) },
+                    label = { Text(tr("Harga asli dibayar (Rp)", "Actual price paid (Rp)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(tr("Catat ke Keuangan", "Log to Finance"), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
-                    Switch(checked = logFin, onCheckedChange = { logFin = it })
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Catat juga ke Dompet", "Also log to Wallet"), style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                    Switch(checked = autoLogFinance, onCheckedChange = onToggleAutoFinance)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
                     PrimaryActionButton(
                         text = tr("Simpan", "Save"),
-                        onClick = { onConfirm(costText.toLongOrNull() ?: 0L, logFin) },
+                        onClick = { onConfirm(costText.toLongOrNull() ?: meal.estCostRp.toLong()) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -558,111 +657,28 @@ private fun ConfirmMealPriceDialog(
 }
 
 @Composable
-private fun LogWeightDialog(
-    currentKg: Float,
-    onDismiss: () -> Unit,
-    onSave: (Float) -> Unit
-) {
+private fun BulkingProfileDialog(profile: BulkingProfile, onDismiss: () -> Unit, onSave: (BulkingProfile) -> Unit) {
     val colors = LocalPocketColors.current
-    var kgText by remember(currentKg) { mutableStateOf(formatKg(currentKg)) }
-
+    var curKg by remember { mutableStateOf(profile.currentWeightKg.toString()) }
+    var tgtKg by remember { mutableStateOf(profile.targetWeightKg.toString()) }
+    var heightCm by remember { mutableStateOf(profile.heightCm.toString()) }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border)
-        ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = colors.surface, border = BorderStroke(1.dp, colors.border)) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(tr("Catat Timbangan Hari Ini", "Log Today's Weight"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
-                OutlinedTextField(
-                    value = kgText,
-                    onValueChange = { kgText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text(tr("Berat badan (kg)", "Weight (kg)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Text(tr("Target Bulking", "Bulking Target"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
+                OutlinedTextField(value = curKg, onValueChange = { curKg = it }, label = { Text(tr("Berat sekarang (kg)", "Current weight (kg)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = tgtKg, onValueChange = { tgtKg = it }, label = { Text(tr("Target berat (kg)", "Target weight (kg)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = heightCm, onValueChange = { heightCm = it.filter { c -> c.isDigit() } }, label = { Text(tr("Tinggi badan (cm)", "Height (cm)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
-                    PrimaryActionButton(
-                        text = tr("Simpan", "Save"),
-                        enabled = (kgText.toFloatOrNull() ?: 0f) >= 25f,
-                        onClick = { kgText.toFloatOrNull()?.let(onSave) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EditBulkingProfileDialog(
-    profile: BulkingProfile,
-    onDismiss: () -> Unit,
-    onSave: (BulkingProfile) -> Unit
-) {
-    val colors = LocalPocketColors.current
-    var weightText by remember(profile) { mutableStateOf(formatKg(profile.currentWeightKg)) }
-    var targetText by remember(profile) { mutableStateOf(formatKg(profile.targetWeightKg)) }
-    var heightText by remember(profile) { mutableStateOf(profile.heightCm.toString()) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border)
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(tr("Target Berat Badan", "Weight Goal"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
-                Text(
-                    text = tr(
-                        "Kalori harian (surplus +400 kkal) dan target protein otomatis dihitung dari data ini.",
-                        "Daily calories (+400 surplus) and protein target are calculated automatically."
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                OutlinedTextField(
-                    value = weightText,
-                    onValueChange = { weightText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text(tr("Berat sekarang (kg)", "Current weight (kg)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = targetText,
-                    onValueChange = { targetText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text(tr("Target berat (kg)", "Target weight (kg)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = heightText,
-                    onValueChange = { heightText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text(tr("Tinggi badan (cm)", "Height (cm)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
                     PrimaryActionButton(
                         text = tr("Simpan", "Save"),
                         onClick = {
                             onSave(
                                 profile.copy(
-                                    currentWeightKg = weightText.toFloatOrNull() ?: profile.currentWeightKg,
-                                    targetWeightKg = targetText.toFloatOrNull() ?: profile.targetWeightKg,
-                                    heightCm = heightText.toIntOrNull() ?: profile.heightCm
+                                    currentWeightKg = curKg.toFloatOrNull() ?: profile.currentWeightKg,
+                                    targetWeightKg = tgtKg.toFloatOrNull() ?: profile.targetWeightKg,
+                                    heightCm = heightCm.toIntOrNull() ?: profile.heightCm
                                 )
                             )
                         },
@@ -675,121 +691,61 @@ private fun EditBulkingProfileDialog(
 }
 
 @Composable
-private fun AddCustomMealDialog(
-    defaultLogFinance: Boolean,
-    onDismiss: () -> Unit,
-    onSubmit: (name: String, calories: Int, proteinG: Int, costRp: Long, logFinance: Boolean) -> Unit
-) {
+private fun LogWeightDialog(currentWeightKg: Float, onDismiss: () -> Unit, onSave: (Float) -> Unit) {
+    val colors = LocalPocketColors.current
+    var weightText by remember { mutableStateOf(currentWeightKg.toString()) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(24.dp), color = colors.surface, border = BorderStroke(1.dp, colors.border)) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Catat Timbang Mingguan", "Log Weekly Weight"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
+                OutlinedTextField(
+                    value = weightText,
+                    onValueChange = { weightText = it },
+                    label = { Text(tr("Berat badan hari ini (kg)", "Today's weight (kg)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
+                    PrimaryActionButton(
+                        text = tr("Simpan", "Save"),
+                        enabled = (weightText.toFloatOrNull() ?: 0f) in 25f..200f,
+                        onClick = { onSave(weightText.toFloatOrNull() ?: currentWeightKg) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomMealDialog(autoLogFinance: Boolean, onDismiss: () -> Unit, onSave: (String, Int, Int, Long) -> Unit) {
     val colors = LocalPocketColors.current
     var name by remember { mutableStateOf("") }
-    var calories by remember { mutableStateOf("550") }
-    var protein by remember { mutableStateOf("20") }
-    var cost by remember { mutableStateOf("") }
-    var logFinance by remember { mutableStateOf(defaultLogFinance) }
-
+    var cal by remember { mutableStateOf("550") }
+    var pro by remember { mutableStateOf("22") }
+    var cost by remember { mutableStateOf("14000") }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border)
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(tr("Catat Makan", "Log Meal"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
-                    TextButton(onClick = onDismiss) {
-                        Text(tr("Tutup", "Close"), color = colors.textSecondary)
-                    }
+        Surface(shape = RoundedCornerShape(24.dp), color = colors.surface, border = BorderStroke(1.dp, colors.border)) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("Catat Makanan Bebas", "Log Custom Meal"), style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(tr("Nama makanan", "Meal name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = cal, onValueChange = { cal = it.filter { c -> c.isDigit() } }, label = { Text("Kkal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = pro, onValueChange = { pro = it.filter { c -> c.isDigit() } }, label = { Text("Protein (g)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                 }
-
-                Text(tr("Pilih cepat menu Jogja", "Quick meal presets"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                for (preset in BulkingPlanner.QUICK_FOODS) {
-                    PocketCard(
-                        radius = 14.dp,
-                        padding = 12.dp,
-                        modifier = Modifier.clickable {
-                            name = preset.name
-                            calories = preset.calories.toString()
-                            protein = preset.proteinG.toString()
-                            cost = preset.estCostRp.toString()
-                        }
-                    ) {
-                        Text(preset.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                        Text(
-                            "${preset.calories} kkal · ${preset.proteinG}g protein · ${ByteFormatter.formatRupiah(preset.estCostRp.toLong())}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = colors.border)
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(tr("Nama makanan", "Meal name")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = calories,
-                        onValueChange = { calories = it.filter { ch -> ch.isDigit() } },
-                        label = { Text(tr("Kalori (kkal)", "Calories")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = protein,
-                        onValueChange = { protein = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Protein (g)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
+                OutlinedTextField(value = cost, onValueChange = { cost = it.filter { c -> c.isDigit() } }, label = { Text(tr("Harga (Rp)", "Price (Rp)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(text = tr("Batal", "Cancel"), onClick = onDismiss, modifier = Modifier.weight(1f))
+                    PrimaryActionButton(
+                        text = tr("Simpan", "Save"),
+                        enabled = name.isNotBlank(),
+                        onClick = { onSave(name.trim(), cal.toIntOrNull() ?: 500, pro.toIntOrNull() ?: 20, cost.toLongOrNull() ?: 0L) },
                         modifier = Modifier.weight(1f)
                     )
                 }
-                OutlinedTextField(
-                    value = cost,
-                    onValueChange = { cost = it.filter { ch -> ch.isDigit() } },
-                    label = { Text(tr("Harga Rp (opsional)", "Cost Rp (optional)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(tr("Catat biaya ke Keuangan", "Log cost to Finance"), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
-                    Switch(checked = logFinance, onCheckedChange = { logFinance = it })
-                }
-
-                PrimaryActionButton(
-                    text = tr("Simpan Makan", "Save Meal"),
-                    enabled = name.isNotBlank() && (calories.toIntOrNull() ?: 0) > 0,
-                    onClick = {
-                        onSubmit(
-                            name.trim(),
-                            calories.toIntOrNull() ?: 400,
-                            protein.toIntOrNull() ?: 15,
-                            cost.toLongOrNull() ?: 0L,
-                            logFinance
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
     }

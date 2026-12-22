@@ -1,17 +1,24 @@
 package com.gunturaa.pocketcare.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -28,12 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.gunturaa.pocketcare.core.AppUpdater
+import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.data.AppLanguage
 import com.gunturaa.pocketcare.data.AppThemePreset
 import com.gunturaa.pocketcare.data.AutomationSettings
@@ -43,11 +54,10 @@ import com.gunturaa.pocketcare.data.PitaAvatarColor
 import com.gunturaa.pocketcare.data.PitaAvatarStyle
 import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.ui.PocketUiState
+import com.gunturaa.pocketcare.ui.components.EditorialEyebrow
 import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
-import com.gunturaa.pocketcare.ui.components.StampKind
-import com.gunturaa.pocketcare.ui.components.StatusTag
 import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.tr
@@ -56,6 +66,7 @@ import com.gunturaa.pocketcare.ui.theme.tr
 fun SettingsModal(
     state: PocketUiState,
     onDismiss: () -> Unit,
+    onToggleTheme: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSaveUserName: (String) -> Unit,
     onSelectThemePreset: (AppThemePreset) -> Unit,
@@ -77,9 +88,11 @@ fun SettingsModal(
     onRequestPostNotification: () -> Unit,
     onRequestRecordAudio: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onDownloadUpdate: () -> Unit
+    onDownloadUpdate: () -> Unit,
+    onReplayOnboarding: () -> Unit
 ) {
     val colors = LocalPocketColors.current
+    var editingProfile by remember { mutableStateOf(false) }
     var userNameInput by remember(state.userName) { mutableStateOf(state.userName) }
     var gasUrl by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.gasUrl) }
     var apiToken by remember(state.cloudConfig) { mutableStateOf(state.cloudConfig.apiToken) }
@@ -87,412 +100,368 @@ fun SettingsModal(
 
     var linuxUrl by remember(state.linuxConfig) { mutableStateOf(state.linuxConfig.agentUrl) }
     var linuxToken by remember(state.linuxConfig) { mutableStateOf(state.linuxConfig.token) }
-
     var xiaozhiOtaUrl by remember(state.xiaozhiConfig) { mutableStateOf(state.xiaozhiConfig.otaUrl) }
 
     val auto = state.automation
+    val tel = state.telemetry
+    val deviceSpecSummary = if (tel != null) {
+        "HP ${ByteFormatter.formatBytes(tel.ramTotalBytes)} RAM, ${ByteFormatter.formatBytes(tel.storageTotalBytes)} storage"
+    } else {
+        state.cloudConfig.deviceName
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
-            border = BorderStroke(1.dp, colors.border)
+            modifier = Modifier.fillMaxSize(),
+            color = colors.bg
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                // Header ("PENGATURAN" / "Atur sesukamu." exact match to 10-pengaturan.webp!)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = tr("Pengaturan", "Settings"),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colors.textPrimary
-                    )
-                    TextButton(onClick = onDismiss) {
-                        Text(tr("Tutup", "Close"), color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                    EditorialEyebrow(text = tr("PENGATURAN", "SETTINGS"))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.surface)
+                            .border(1.dp, colors.border, RoundedCornerShape(18.dp))
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(tr("Tutup", "Close"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                     }
                 }
 
-                HorizontalDivider(color = colors.border)
+                Text(
+                    text = tr("Atur\nsesukamu.", "Customize\nyour way."),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = colors.textPrimary
+                )
 
-                // 0. Language & Profile
-                Text(tr("Bahasa & Profil", "Language & Profile"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                PocketCard(radius = 20.dp, padding = 14.dp) {
-                    Text(tr("Bahasa Aplikasi", "App Language"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (lang in AppLanguage.entries) {
-                            if (state.appLanguage == lang) {
-                                PrimaryActionButton(
-                                    text = lang.label,
-                                    onClick = {},
-                                    modifier = Modifier.weight(1f)
-                                )
-                            } else {
-                                SecondaryActionButton(
-                                    text = lang.label,
-                                    onClick = { onSelectLanguage(lang) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Text(tr("Nama Panggilan (Sapaan Beranda)", "Nickname (Home Greeting)"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                    Spacer(Modifier.height(6.dp))
+                // 1. Profile Card (exact match to 10-pengaturan.webp!)
+                PocketCard(
+                    radius = 22.dp,
+                    padding = 16.dp,
+                    modifier = Modifier.clickable { editingProfile = !editingProfile }
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        OutlinedTextField(
-                            value = userNameInput,
-                            onValueChange = { userNameInput = it },
-                            placeholder = { Text("Guntur") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PrimaryActionButton(
-                            text = tr("Simpan", "Save"),
-                            onClick = { onSaveUserName(userNameInput) }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceVariant)
+                                .border(1.dp, colors.border, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = state.userName.take(1).uppercase(),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colors.textPrimary
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(state.userName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colors.textPrimary)
+                            Text(deviceSpecSummary, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        }
+                        Text(">", color = colors.textSecondary, fontWeight = FontWeight.Bold)
+                    }
+                    if (editingProfile) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = userNameInput,
+                                onValueChange = { userNameInput = it },
+                                label = { Text(tr("Nama panggilan", "Nickname")) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PrimaryActionButton(
+                                text = tr("Simpan", "Save"),
+                                onClick = {
+                                    onSaveUserName(userNameInput)
+                                    editingProfile = false
+                                }
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(2.dp))
+                // 2. TAMPILAN Group (exact match to 10-pengaturan.webp!)
+                EditorialEyebrow(text = tr("TAMPILAN", "APPEARANCE"))
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(tr("Tema", "Theme"), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(colors.surfaceVariant)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            MiniSegmentPill(tr("Terang", "Light"), !state.isDarkTheme) { if (state.isDarkTheme) onToggleTheme() }
+                            MiniSegmentPill(tr("Gelap", "Dark"), state.isDarkTheme) { if (!state.isDarkTheme) onToggleTheme() }
+                        }
+                    }
 
-                // 1. Theme & 3D Pita Character Customizer
-                Text(tr("Tema & Karakter 3D Pita", "Theme & 3D Pita Character"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                PocketCard(radius = 20.dp, padding = 14.dp) {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = colors.border)
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(tr("Bahasa aplikasi", "App language"), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(colors.surfaceVariant)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            for (lang in AppLanguage.entries) {
+                                MiniSegmentPill(lang.label, state.appLanguage == lang) { onSelectLanguage(lang) }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = colors.border)
+                    Spacer(Modifier.height(14.dp))
+
+                    // Compact 3D Pita Character & Palette Customizer
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         XiaozhiMascot(
                             state = XiaozhiState.READY,
                             emotion = "happy",
-                            size = 96.dp,
+                            size = 64.dp,
                             avatarStyle = state.pitaStyle,
                             avatarColor = state.pitaColor
                         )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(tr("Tema Tampilan", "Color Theme"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (preset in AppThemePreset.entries) {
-                            if (state.themePreset == preset) {
-                                PrimaryActionButton(text = preset.label, onClick = {})
-                            } else {
-                                SecondaryActionButton(text = preset.label, onClick = { onSelectThemePreset(preset) })
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(tr("Palet & Karakter Pita", "Palette & Pita Character"), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (preset in AppThemePreset.entries) {
+                                    MiniSegmentPill(preset.label, state.themePreset == preset) { onSelectThemePreset(preset) }
+                                }
                             }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Text(tr("Bentuk 3D Pita", "3D Pita Shape"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (style in PitaAvatarStyle.entries) {
-                            if (state.pitaStyle == style) {
-                                PrimaryActionButton(text = style.label, onClick = {})
-                            } else {
-                                SecondaryActionButton(text = style.label, onClick = { onSelectPitaStyle(style) })
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (style in PitaAvatarStyle.entries) {
+                                    MiniSegmentPill(style.label, state.pitaStyle == style) { onSelectPitaStyle(style) }
+                                }
                             }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Text(tr("Warna Karakter Pita", "Pita Accent Color"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (c in PitaAvatarColor.entries) {
-                            if (state.pitaColor == c) {
-                                PrimaryActionButton(text = c.label, onClick = {})
-                            } else {
-                                SecondaryActionButton(text = c.label, onClick = { onSelectPitaColor(c) })
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (c in PitaAvatarColor.entries) {
+                                    MiniSegmentPill(c.label, state.pitaColor == c) { onSelectPitaColor(c) }
+                                }
                             }
                         }
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(2.dp))
-
-                // 2. Centralized Automation Modules
-                Text(tr("Modul Otomasi", "Automation Modules"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                SettingSwitchRow(
-                    title = tr("Catat Keuangan Otomatis", "Auto Expense Tracking"),
-                    subtitle = tr("Baca notifikasi BCA, BRI, DANA, GoPay, OVO", "Read BCA, BRI, DANA, GoPay, OVO alerts"),
-                    checked = auto.financeListenerEnabled,
-                    onCheckedChange = { onUpdateAutomation(auto.copy(financeListenerEnabled = it)) }
-                )
-                SettingSwitchRow(
-                    title = "Phishing & APK Guard",
-                    subtitle = if (state.securityAlerts.isEmpty()) {
-                        tr("Deteksi tautan/APK berbahaya", "Detect suspicious links or APKs")
-                    } else {
-                        tr("${state.securityAlerts.size} peringatan tercatat", "${state.securityAlerts.size} alerts logged")
-                    },
-                    checked = auto.phishingGuardEnabled,
-                    onCheckedChange = { onUpdateAutomation(auto.copy(phishingGuardEnabled = it)) }
-                )
-                SettingSwitchRow(
-                    title = tr("Pengingat RAM Menipis", "Low RAM Alert"),
-                    subtitle = tr("Batas peringatan: ${auto.lowRamThresholdMb} MB", "Alert threshold: ${auto.lowRamThresholdMb} MB"),
-                    checked = auto.lowRamAlertEnabled,
-                    onCheckedChange = { onUpdateAutomation(auto.copy(lowRamAlertEnabled = it)) }
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (mb in listOf(300, 450, 600)) {
-                        if (auto.lowRamThresholdMb == mb) {
-                            PrimaryActionButton(
-                                text = "$mb MB",
-                                onClick = {},
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            SecondaryActionButton(
-                                text = "$mb MB",
-                                onClick = { onUpdateAutomation(auto.copy(lowRamThresholdMb = mb)) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-                SettingSwitchRow(
-                    title = tr("Sinkronisasi Wi-Fi Saja", "Wi-Fi Only Sync"),
-                    subtitle = tr("Hemat kuota seluler saat sinkron Sheets", "Save mobile data when syncing Sheets"),
-                    checked = auto.wifiOnlySync,
-                    onCheckedChange = { onUpdateAutomation(auto.copy(wifiOnlySync = it)) }
-                )
-                SettingSwitchRow(
-                    title = tr("Pengingat Bersih Harian", "Daily Cleanup Reminder"),
-                    subtitle = tr("Ingatkan pemindaian memori berkala", "Remind to scan storage periodically"),
-                    checked = auto.dailyCleanupReminder,
-                    onCheckedChange = { onUpdateAutomation(auto.copy(dailyCleanupReminder = it)) }
-                )
-
-                Spacer(Modifier.height(2.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(2.dp))
-
-                // 3. Asisten Pita & Widget
-                Text(tr("Asisten Pita & Widget", "Pita Assistant & Widget"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                Text(
-                    text = "Device ID: ${state.xiaozhiConfig.deviceId}",
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                SettingSwitchRow(
-                    title = tr("Mode Hands-Free (Auto Dengar)", "Hands-Free Mode (Auto Listen)"),
-                    subtitle = tr("Otomatis dengar lagi setelah Pita selesai bicara", "Listen automatically after Pita finishes speaking"),
-                    checked = state.autoListenEnabled,
-                    onCheckedChange = { onToggleAutoListen() }
-                )
-                OutlinedTextField(
-                    value = xiaozhiOtaUrl,
-                    onValueChange = { xiaozhiOtaUrl = it },
-                    label = { Text("Xiaozhi OTA URL") },
-                    placeholder = { Text("https://api.tenclass.net/xiaozhi/ota/") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryActionButton(
-                        text = tr("Pasang Widget", "Pin Widget"),
-                        onClick = onPinWidget,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PrimaryActionButton(
-                        text = tr("Cek & Sambung", "Check & Connect"),
-                        onClick = {
-                            onSaveXiaozhiOtaUrl(xiaozhiOtaUrl)
-                            onDismiss()
-                            onConnectXiaozhi()
-                        },
-                        modifier = Modifier.weight(1.1f)
-                    )
-                }
-
-                Spacer(Modifier.height(2.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(2.dp))
-
-                // 4. Google Apps Script Cloud
-                Text("Google Apps Script Cloud", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                OutlinedTextField(
-                    value = gasUrl,
-                    onValueChange = { gasUrl = it },
-                    label = { Text("Web App URL") },
-                    placeholder = { Text("https://script.google.com/macros/s/.../exec") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = apiToken,
-                    onValueChange = { apiToken = it },
-                    label = { Text("API Token") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = deviceName,
-                    onValueChange = { deviceName = it },
-                    label = { Text(tr("Nama Perangkat", "Device Name")) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (state.cloudTestMessage != null) {
-                    Text(
-                        text = state.cloudTestMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.cloudTestOk == true) colors.success else colors.danger
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryActionButton(
-                        text = if (state.isTestingCloud) tr("Menguji...", "Testing...") else tr("Tes Cloud", "Test Cloud"),
-                        onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
-                        enabled = !state.isTestingCloud,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PrimaryActionButton(
-                        text = tr("Simpan", "Save"),
-                        onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(2.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(2.dp))
-
-                // 5. Laptop Linux Mint
-                Text("Laptop Linux Mint", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                OutlinedTextField(
-                    value = linuxUrl,
-                    onValueChange = { linuxUrl = it },
-                    label = { Text("Linux Agent URL") },
-                    placeholder = { Text("http://192.168.240.1:8787") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = linuxToken,
-                    onValueChange = { linuxToken = it },
-                    label = { Text("Linux Token") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (state.linuxTestMessage != null) {
-                    Text(
-                        text = state.linuxTestMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (state.linuxTestOk == true) colors.success else colors.danger
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryActionButton(
-                        text = if (state.isTestingLinux) tr("Menguji...", "Testing...") else tr("Tes Laptop", "Test Laptop"),
-                        onClick = { onTestLinuxConnection(LinuxAgentConfig(linuxUrl, linuxToken)) },
-                        enabled = !state.isTestingLinux,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PrimaryActionButton(
-                        text = tr("Simpan", "Save"),
-                        onClick = { onSaveLinuxConfig(LinuxAgentConfig(linuxUrl, linuxToken)) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(2.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(2.dp))
-
-                // 6. System Permissions
-                Text(tr("Izin Sistem Android", "Android System Permissions"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                PermissionRow(tr("Mikrofon (Pita Suara)", "Microphone (Pita Voice)"), state.permissions.recordAudio, onRequestRecordAudio)
-                PermissionRow(tr("Penyimpanan (Cleaner & Drive)", "Storage (Cleaner & Drive)"), state.permissions.storageAccess, onOpenStoragePermission)
-                PermissionRow(tr("Akses Penggunaan (RAM Guard)", "Usage Access (RAM Guard)"), state.permissions.usageStatsAccess, onOpenUsageAccess)
-                PermissionRow(tr("Akses Notifikasi (Saldo & Phishing)", "Notification Access (Finance & Guard)"), state.permissions.notificationListener, onOpenNotificationAccess)
-                PermissionRow(tr("Aksesibilitas (Auto-Hibernate)", "Accessibility (Auto-Hibernate)"), state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
-                PermissionRow(tr("Notifikasi Peringatan", "Alert Notifications"), state.permissions.postNotifications, onRequestPostNotification)
-
-                Spacer(Modifier.height(2.dp))
-                HorizontalDivider(color = colors.border)
-                Spacer(Modifier.height(2.dp))
-
-                // 7. In-App Auto-Updater
-                Text(tr("Pembaruan Aplikasi", "App Updates"), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                val cleanVer = AppUpdater.normalizeVersion(state.appVersionName)
-                val upd = state.availableUpdate
-                Text(
-                    text = when {
-                        state.isDownloadingUpdate -> tr("Mengunduh v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)...", "Downloading v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)...")
-                        upd != null && upd.isNewer -> tr("Versi terpasang: v$cleanVer · Tersedia v${upd.latestVersion}", "Installed: v$cleanVer · Available v${upd.latestVersion}")
-                        else -> tr("Versi terpasang: v$cleanVer (terbaru)", "Installed: v$cleanVer (up to date)")
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryActionButton(
-                        text = if (state.isCheckingUpdate) tr("Memeriksa...", "Checking...") else tr("Cek Update", "Check Update"),
-                        enabled = !state.isCheckingUpdate && !state.isDownloadingUpdate,
-                        onClick = onCheckUpdate,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (upd != null && upd.isNewer) {
-                        PrimaryActionButton(
-                            text = if (state.isDownloadingUpdate) "${state.updateDownloadProgress}%" else "Update v${upd.latestVersion}",
-                            enabled = !state.isDownloadingUpdate,
-                            onClick = onDownloadUpdate,
-                            modifier = Modifier.weight(1.2f)
+                // 3. OTOMASI Group (exact match to 10-pengaturan.webp!)
+                EditorialEyebrow(text = tr("OTOMASI", "AUTOMATION"))
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingSwitchRow(
+                            title = tr("Catat keuangan otomatis", "Auto expense tracking"),
+                            subtitle = tr("Dari notifikasi e-wallet dan bank", "From e-wallet and bank notifications"),
+                            checked = auto.financeListenerEnabled,
+                            onCheckedChange = { onUpdateAutomation(auto.copy(financeListenerEnabled = it)) }
+                        )
+                        HorizontalDivider(color = colors.border)
+                        SettingSwitchRow(
+                            title = tr("Penjaga phishing", "Phishing guard"),
+                            subtitle = tr("Pindai lampiran dan tautan chat", "Scan chat attachments and links"),
+                            checked = auto.phishingGuardEnabled,
+                            onCheckedChange = { onUpdateAutomation(auto.copy(phishingGuardEnabled = it)) }
+                        )
+                        HorizontalDivider(color = colors.border)
+                        SettingSwitchRow(
+                            title = tr("Offload ke Google Drive (Wi-Fi)", "Google Drive sync (Wi-Fi only)"),
+                            subtitle = tr("Hemat kuota seluler saat sinkron", "Save mobile data when syncing"),
+                            checked = auto.wifiOnlySync,
+                            onCheckedChange = { onUpdateAutomation(auto.copy(wifiOnlySync = it)) }
+                        )
+                        HorizontalDivider(color = colors.border)
+                        SettingSwitchRow(
+                            title = tr("Pengingat RAM menipis", "Low RAM alert"),
+                            subtitle = tr("Peringatkan saat RAM bebas < ${auto.lowRamThresholdMb} MB", "Alert when free RAM < ${auto.lowRamThresholdMb} MB"),
+                            checked = auto.lowRamAlertEnabled,
+                            onCheckedChange = { onUpdateAutomation(auto.copy(lowRamAlertEnabled = it)) }
+                        )
+                        HorizontalDivider(color = colors.border)
+                        SettingSwitchRow(
+                            title = tr("Ringkasan harian", "Daily reminder"),
+                            subtitle = tr("Ingatkan pembersihan berkala", "Remind periodic storage cleanup"),
+                            checked = auto.dailyCleanupReminder,
+                            onCheckedChange = { onUpdateAutomation(auto.copy(dailyCleanupReminder = it)) }
                         )
                     }
                 }
+
+                // 4. IZIN Group (exact match to 10-pengaturan.webp with Aktif • / Belum aktif • pills!)
+                EditorialEyebrow(text = tr("IZIN", "PERMISSIONS"))
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PermissionRow(tr("Akses notifikasi", "Notification access"), state.permissions.notificationListener, onOpenNotificationAccess)
+                        HorizontalDivider(color = colors.border)
+                        PermissionRow(tr("Statistik penggunaan", "Usage statistics"), state.permissions.usageStatsAccess, onOpenUsageAccess)
+                        HorizontalDivider(color = colors.border)
+                        PermissionRow(tr("Aksesibilitas hibernasi", "Hibernate accessibility"), state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
+                        HorizontalDivider(color = colors.border)
+                        PermissionRow(tr("Mikrofon (Pita Suara)", "Microphone (Pita Voice)"), state.permissions.recordAudio, onRequestRecordAudio)
+                        HorizontalDivider(color = colors.border)
+                        PermissionRow(tr("Penyimpanan (Cleaner)", "Storage access"), state.permissions.storageAccess, onOpenStoragePermission)
+                        HorizontalDivider(color = colors.border)
+                        PermissionRow(tr("Notifikasi peringatan", "Alert notifications"), state.permissions.postNotifications, onRequestPostNotification)
+                    }
+                }
+
+                // 5. Pita Voice, GAS Cloud, Linux Mint Agent & Auto-Updater (all 100% preserved!)
+                EditorialEyebrow(text = tr("ASISTEN PITA & WIDGET", "PITA ASSISTANT & WIDGET"))
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Device ID: ${state.xiaozhiConfig.deviceId}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        SettingSwitchRow(
+                            title = tr("Mode Hands-Free (Auto Dengar)", "Hands-Free Mode"),
+                            subtitle = tr("Otomatis dengar lagi setelah Pita selesai bicara", "Auto-listen after Pita finishes speaking"),
+                            checked = state.autoListenEnabled,
+                            onCheckedChange = { onToggleAutoListen() }
+                        )
+                        OutlinedTextField(value = xiaozhiOtaUrl, onValueChange = { xiaozhiOtaUrl = it }, label = { Text("Xiaozhi OTA URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SecondaryActionButton(text = tr("Pasang Widget", "Pin Widget"), onClick = onPinWidget, modifier = Modifier.weight(1f))
+                            PrimaryActionButton(
+                                text = tr("Sambung", "Connect"),
+                                onClick = {
+                                    onSaveXiaozhiOtaUrl(xiaozhiOtaUrl)
+                                    onDismiss()
+                                    onConnectXiaozhi()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                EditorialEyebrow(text = "GOOGLE APPS SCRIPT CLOUD")
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = gasUrl, onValueChange = { gasUrl = it }, label = { Text("Web App URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = apiToken, onValueChange = { apiToken = it }, label = { Text("API Token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = deviceName, onValueChange = { deviceName = it }, label = { Text(tr("Nama Perangkat", "Device Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        if (state.cloudTestMessage != null) {
+                            Text(state.cloudTestMessage, style = MaterialTheme.typography.bodySmall, color = if (state.cloudTestOk == true) colors.success else colors.danger)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SecondaryActionButton(text = if (state.isTestingCloud) "..." else tr("Tes Cloud", "Test Cloud"), enabled = !state.isTestingCloud, onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) }, modifier = Modifier.weight(1f))
+                            PrimaryActionButton(text = tr("Simpan", "Save"), onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                EditorialEyebrow(text = "LAPTOP LINUX MINT")
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = linuxUrl, onValueChange = { linuxUrl = it }, label = { Text("Linux Agent URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = linuxToken, onValueChange = { linuxToken = it }, label = { Text("Linux Token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        if (state.linuxTestMessage != null) {
+                            Text(state.linuxTestMessage, style = MaterialTheme.typography.bodySmall, color = if (state.linuxTestOk == true) colors.success else colors.danger)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SecondaryActionButton(text = if (state.isTestingLinux) "..." else tr("Tes Laptop", "Test Laptop"), enabled = !state.isTestingLinux, onClick = { onTestLinuxConnection(LinuxAgentConfig(linuxUrl, linuxToken)) }, modifier = Modifier.weight(1f))
+                            PrimaryActionButton(text = tr("Simpan", "Save"), onClick = { onSaveLinuxConfig(LinuxAgentConfig(linuxUrl, linuxToken)) }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                EditorialEyebrow(text = tr("PEMBARUAN APLIKASI", "APP UPDATES"))
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    val cleanVer = AppUpdater.normalizeVersion(state.appVersionName)
+                    val upd = state.availableUpdate
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = when {
+                                state.isDownloadingUpdate -> tr("Mengunduh v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)...", "Downloading v${upd?.latestVersion.orEmpty()} (${state.updateDownloadProgress}%)...")
+                                upd != null && upd.isNewer -> tr("Versi terpasang: v$cleanVer · Tersedia v${upd.latestVersion}", "Installed: v$cleanVer · Available v${upd.latestVersion}")
+                                else -> tr("Versi terpasang: v$cleanVer (terbaru)", "Installed: v$cleanVer (up to date)")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SecondaryActionButton(text = if (state.isCheckingUpdate) "..." else tr("Cek Update", "Check Update"), enabled = !state.isCheckingUpdate && !state.isDownloadingUpdate, onClick = onCheckUpdate, modifier = Modifier.weight(1f))
+                            if (upd != null && upd.isNewer) {
+                                PrimaryActionButton(text = if (state.isDownloadingUpdate) "${state.updateDownloadProgress}%" else "Update v${upd.latestVersion}", enabled = !state.isDownloadingUpdate, onClick = onDownloadUpdate, modifier = Modifier.weight(1.2f))
+                            }
+                        }
+                        TextButton(onClick = onReplayOnboarding, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                            Text(tr("Lihat Layar Pengenalan", "Replay Onboarding"), color = colors.textSecondary)
+                        }
+                    }
+                }
+
+                // Cute editorial footer (exact match to 10-pengaturan.webp!)
+                Text(
+                    text = tr(
+                        "PocketCare v${AppUpdater.normalizeVersion(state.appVersionName)}, dibuat untuk\nHP kentang kesayangan",
+                        "PocketCare v${AppUpdater.normalizeVersion(state.appVersionName)}, crafted for\nbeloved everyday phones"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SettingSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
+private fun MiniSegmentPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalPocketColors.current
+    Box(
+        modifier = Modifier
+            .heightIn(min = 32.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (selected) colors.accent else colors.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) colors.onAccent else colors.textSecondary
+        )
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val colors = LocalPocketColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -500,7 +469,7 @@ private fun SettingSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
         Spacer(Modifier.width(12.dp))
@@ -512,18 +481,28 @@ private fun SettingSwitchRow(
 private fun PermissionRow(label: String, granted: Boolean, onOpen: () -> Unit) {
     val colors = LocalPocketColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        if (granted) {
-            StatusTag(label = tr("Aktif", "Active"), kind = StampKind.SUCCESS)
-        } else {
-            TextButton(onClick = onOpen) {
-                Text(tr("Aktifkan", "Enable"), color = colors.textPrimary, fontWeight = FontWeight.Bold)
-            }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (granted) colors.successBg else colors.warningBg)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = if (granted) tr("Aktif •", "Active •") else tr("Belum aktif •", "Inactive •"),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (granted) colors.success else colors.warning
+            )
         }
+        Spacer(Modifier.width(6.dp))
+        Text(">", color = colors.textSecondary)
     }
 }

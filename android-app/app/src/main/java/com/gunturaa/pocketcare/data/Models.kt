@@ -12,10 +12,10 @@ enum class AppLanguage(val code: String, val label: String) {
 
 enum class AppTab(val label: String, val labelEn: String) {
     HOME("Beranda", "Home"),
-    FINANCE("Keuangan", "Finance"),
-    LAPTOP("Laptop", "Laptop"),
-    CHAT("Pita", "Pita"),
-    DEVICE("Perangkat", "Device");
+    STORAGE("Penyimpanan", "Storage"),
+    RAM("RAM", "RAM"),
+    FINANCE("Dompet", "Wallet"),
+    CHAT("Pita", "Pita");
 
     fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else label
 }
