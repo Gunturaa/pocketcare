@@ -12,6 +12,10 @@ sealed class VoiceIntent {
         val category: String
     ) : VoiceIntent()
     data class LinuxAction(val action: String, val appName: String = "") : VoiceIntent()
+    data class DailySummary(val unused: Boolean = false) : VoiceIntent()
+    data class SetTimer(val minutes: Int, val label: String) : VoiceIntent()
+    data class SetAlarm(val hour: Int, val minute: Int, val label: String) : VoiceIntent()
+    data class ClipboardSync(val toLaptop: Boolean) : VoiceIntent()
     data class FreeChat(val prompt: String) : VoiceIntent()
 }
 
@@ -28,7 +32,40 @@ object VoiceCommandRouter {
         val lower = text.lowercase()
         val targetLaptop = lower.contains("laptop") || lower.contains("linux") || lower.contains("pc") || lower.contains("komputer")
 
-        // 1. Linux specific power / app commands
+        // 1. Linux specific power / presentation / screenshot / clipboard / app commands
+        if (lower.contains("boss key") || (targetLaptop && lower.contains("mute") && lower.contains("kunci"))) {
+            return VoiceIntent.LinuxAction("boss_key")
+        }
+        if (lower.contains("screenshot") && targetLaptop) {
+            return VoiceIntent.LinuxAction("screenshot")
+        }
+        if (lower.contains("slide berikutnya") || lower.contains("next slide")) {
+            return VoiceIntent.LinuxAction("slide_next")
+        }
+        if (lower.contains("slide sebelumnya") || lower.contains("prev slide")) {
+            return VoiceIntent.LinuxAction("slide_prev")
+        }
+        if (lower.contains("clipboard")) {
+            val fromLaptop = lower.contains("ambil") || lower.contains("dari laptop")
+            return VoiceIntent.ClipboardSync(toLaptop = !fromLaptop)
+        }
+        if (lower.contains("rekap") || (lower.contains("pengeluaran") && lower.contains("hari ini"))) {
+            return VoiceIntent.DailySummary()
+        }
+        if (lower.contains("timer")) {
+            val min = VOLUME_NUM_REGEX.find(lower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (min != null && min > 0) {
+                return VoiceIntent.SetTimer(min, text)
+            }
+        }
+        if (lower.contains("alarm")) {
+            val timeMatch = Regex("(\\d{1,2})[:.](\\d{2})").find(lower)
+            if (timeMatch != null) {
+                val h = timeMatch.groupValues[1].toIntOrNull() ?: 7
+                val m = timeMatch.groupValues[2].toIntOrNull() ?: 0
+                return VoiceIntent.SetAlarm(h, m, text)
+            }
+        }
         if (targetLaptop && (lower.contains("kunci") || lower.contains("lock"))) {
             return VoiceIntent.LinuxAction("lock_screen")
         }

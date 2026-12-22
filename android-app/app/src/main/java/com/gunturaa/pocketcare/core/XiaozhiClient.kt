@@ -45,6 +45,9 @@ class XiaozhiClient(
     @Volatile
     private var sessionId: String = ""
 
+    @Volatile
+    var autoListenEnabled: Boolean = false
+
     private val isRecording = AtomicBoolean(false)
     private var recordThread: Thread? = null
 
@@ -138,7 +141,7 @@ class XiaozhiClient(
             if (sessionId.isNotBlank()) put("session_id", sessionId)
             put("type", "listen")
             put("state", "start")
-            put("mode", "manual")
+            put("mode", if (autoListenEnabled) "auto" else "manual")
         }
         ws.send(startMsg.toString())
         onStateChanged(XiaozhiState.LISTENING)
@@ -282,6 +285,17 @@ class XiaozhiClient(
                         "stop" -> {
                             if (!isRecording.get()) {
                                 onStateChanged(XiaozhiState.READY)
+                                if (autoListenEnabled && webSocket != null) {
+                                    Thread {
+                                        try {
+                                            Thread.sleep(350)
+                                            if (autoListenEnabled && webSocket != null && !isRecording.get()) {
+                                                startListening()
+                                            }
+                                        } catch (_: Exception) {
+                                        }
+                                    }.start()
+                                }
                             }
                         }
                     }

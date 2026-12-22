@@ -15,7 +15,8 @@ class LinuxAgentClient {
     fun sendAction(
         config: LinuxAgentConfig,
         action: String,
-        extras: Map<String, Any> = emptyMap()
+        extras: Map<String, Any> = emptyMap(),
+        timeoutMs: Int = 8_000
     ): GasResponse {
         if (!config.isConfigured) {
             return GasResponse(false, "URL & Token Linux Agent belum diisi di menu CLOUD.")
@@ -34,7 +35,7 @@ class LinuxAgentClient {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 6_000
-                readTimeout = 8_000
+                readTimeout = timeoutMs
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("X-PocketCare-Token", config.token)

@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -44,58 +43,27 @@ import androidx.compose.ui.unit.sp
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
-/**
- * Draws a crisp zero-blur Neo-Brutalist hard offset block behind any composable.
- */
-fun Modifier.brutalShadow(
-    color: Color,
-    offsetX: Dp = 4.dp,
-    offsetY: Dp = 4.dp,
-    cornerRadius: Dp = 4.dp
-): Modifier = this.drawBehind {
-    val ox = offsetX.toPx()
-    val oy = offsetY.toPx()
-    val r = cornerRadius.toPx()
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(ox, oy),
-        size = Size(size.width, size.height),
-        cornerRadius = CornerRadius(r, r)
-    )
-}
-
 @Composable
 fun PocketCard(
     modifier: Modifier = Modifier,
-    radius: Dp = 4.dp,
-    padding: Dp = 16.dp,
+    radius: Dp = 22.dp,
+    padding: Dp = 18.dp,
+    inverted: Boolean = false,
     borderColor: Color? = null,
     backgroundColor: Color? = null,
-    shadowOffset: Dp = 4.dp,
-    shadowColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalPocketColors.current
-    val effectiveShadow = shadowColor ?: colors.shadow
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(end = shadowOffset, bottom = shadowOffset)
-            .brutalShadow(
-                color = effectiveShadow,
-                offsetX = shadowOffset,
-                offsetY = shadowOffset,
-                cornerRadius = radius
-            )
+    val bg = backgroundColor ?: if (inverted) colors.invertedSurface else colors.surface
+    val stroke = borderColor ?: if (inverted) Color.Transparent else colors.border
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(radius),
+        color = bg,
+        border = if (stroke == Color.Transparent) null else BorderStroke(1.dp, stroke)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(radius),
-            color = backgroundColor ?: colors.surface,
-            border = BorderStroke(2.dp, borderColor ?: colors.border)
-        ) {
-            Column(modifier = Modifier.padding(padding), content = content)
-        }
+        Column(modifier = Modifier.padding(padding), content = content)
     }
 }
 
@@ -103,42 +71,42 @@ fun PocketCard(
 fun InstrumentBar(
     fraction: Float,
     modifier: Modifier = Modifier,
-    barHeight: Dp = 14.dp
+    barHeight: Dp = 9.dp,
+    onInverted: Boolean = false
 ) {
     val colors = LocalPocketColors.current
     val clamped = fraction.coerceIn(0f, 1f)
     val animated by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = tween(durationMillis = 220),
-        label = "brutal_gauge"
+        animationSpec = tween(durationMillis = 260),
+        label = "editorial_bar"
     )
+    val trackColor = if (onInverted) {
+        colors.onInvertedPrimary.copy(alpha = 0.16f)
+    } else {
+        colors.surfaceVariant
+    }
     val fillColor = when {
-        clamped >= 0.88f -> colors.dangerBg
-        clamped >= 0.72f -> colors.warningBg
-        else -> colors.successBg
+        clamped >= 0.88f -> colors.danger
+        clamped >= 0.76f -> colors.warning
+        onInverted -> colors.onInvertedPrimary
+        else -> colors.textPrimary
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(barHeight)
-            .clip(RoundedCornerShape(2.dp))
-            .background(colors.surfaceVariant)
-            .border(2.dp, colors.border, RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(barHeight / 2))
+            .background(trackColor)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(animated)
                 .height(barHeight)
+                .clip(RoundedCornerShape(barHeight / 2))
                 .background(fillColor)
         )
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val tickColor = colors.border.copy(alpha = 0.45f)
-            for (step in listOf(0.25f, 0.50f, 0.75f)) {
-                val x = size.width * step
-                drawLine(tickColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5.dp.toPx())
-            }
-        }
     }
 }
 
@@ -155,7 +123,7 @@ fun MonoValueText(
         modifier = modifier,
         color = color ?: colors.textPrimary,
         fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.Bold,
         fontSize = fontSizeSp.sp
     )
 }
@@ -165,31 +133,29 @@ enum class StampKind { NEUTRAL, ACCENT, SUCCESS, WARNING, DANGER }
 @Composable
 fun StatusTag(
     label: String,
-    kind: StampKind = StampKind.ACCENT,
+    kind: StampKind = StampKind.NEUTRAL,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPocketColors.current
-    val bg = when (kind) {
-        StampKind.NEUTRAL -> colors.surfaceVariant
-        StampKind.ACCENT -> colors.accent
-        StampKind.SUCCESS -> colors.successBg
-        StampKind.WARNING -> colors.warningBg
-        StampKind.DANGER -> colors.dangerBg
+    val (bg, fg) = when (kind) {
+        StampKind.NEUTRAL -> colors.surfaceVariant to colors.textPrimary
+        StampKind.ACCENT -> colors.accent to colors.onAccent
+        StampKind.SUCCESS -> colors.successBg to colors.success
+        StampKind.WARNING -> colors.warningBg to colors.warning
+        StampKind.DANGER -> colors.dangerBg to colors.danger
     }
-    val fg = if (kind == StampKind.NEUTRAL) colors.textPrimary else colors.inkOnStamp
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(1.5.dp, colors.border, RoundedCornerShape(3.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(
-            text = label.uppercase(),
+            text = label,
             color = fg,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.SemiBold,
             fontSize = 11.sp
         )
     }
@@ -200,30 +166,35 @@ fun PrimaryActionButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onInverted: Boolean = false
 ) {
     val colors = LocalPocketColors.current
-    val bg = if (enabled) colors.accent else colors.surfaceVariant
-    val fg = if (enabled) colors.onAccent else colors.textSecondary
-    val offset = if (enabled) 3.dp else 0.dp
+    val bg = when {
+        !enabled -> colors.surfaceVariant
+        onInverted -> colors.onInvertedPrimary
+        else -> colors.accent
+    }
+    val fg = when {
+        !enabled -> colors.textSecondary
+        onInverted -> colors.invertedSurface
+        else -> colors.onAccent
+    }
 
     Box(
         modifier = modifier
-            .padding(end = 3.dp, bottom = 3.dp)
-            .brutalShadow(color = colors.shadow, offsetX = offset, offsetY = offset, cornerRadius = 4.dp)
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(bg)
-            .border(2.dp, colors.border, RoundedCornerShape(4.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = fg,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             fontSize = 13.sp
         )
     }
@@ -235,29 +206,30 @@ fun SecondaryActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    danger: Boolean = false
+    danger: Boolean = false,
+    onInverted: Boolean = false
 ) {
     val colors = LocalPocketColors.current
     val bg = when {
         !enabled -> colors.surfaceVariant
         danger -> colors.dangerBg
-        else -> colors.surface
+        onInverted -> colors.onInvertedPrimary.copy(alpha = 0.14f)
+        else -> colors.surfaceVariant
     }
     val fg = when {
         !enabled -> colors.textSecondary
-        danger -> colors.inkOnStamp
+        danger -> colors.danger
+        onInverted -> colors.onInvertedPrimary
         else -> colors.textPrimary
     }
-    val offset = if (enabled) 3.dp else 0.dp
+    val borderColor = if (onInverted) colors.onInvertedPrimary.copy(alpha = 0.25f) else colors.border
 
     Box(
         modifier = modifier
-            .padding(end = 3.dp, bottom = 3.dp)
-            .brutalShadow(color = colors.shadow, offsetX = offset, offsetY = offset, cornerRadius = 4.dp)
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(2.dp, colors.border, RoundedCornerShape(4.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
@@ -266,7 +238,7 @@ fun SecondaryActionButton(
             text = text,
             color = fg,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp
         )
     }
@@ -288,7 +260,7 @@ fun SectionHeader(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 color = colors.textPrimary
             )
             if (subtitle != null) {
@@ -317,17 +289,17 @@ fun StateNoticeCard(
 ) {
     val colors = LocalPocketColors.current
     PocketCard(
+        radius = 18.dp,
+        padding = 16.dp,
         backgroundColor = if (isError) colors.dangerBg else colors.surface,
-        shadowOffset = 4.dp
+        borderColor = if (isError) colors.danger.copy(alpha = 0.35f) else colors.border
     ) {
-        val primaryFg = if (isError) colors.inkOnStamp else colors.textPrimary
-        val secondaryFg = if (isError) colors.inkOnStamp.copy(alpha = 0.85f) else colors.textSecondary
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.5.dp,
-                    color = colors.border
+                    strokeWidth = 2.dp,
+                    color = colors.textPrimary
                 )
                 Spacer(Modifier.width(12.dp))
             }
@@ -335,14 +307,14 @@ fun StateNoticeCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Black,
-                    color = primaryFg
+                    fontWeight = FontWeight.Bold,
+                    color = if (isError) colors.danger else colors.textPrimary
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = secondaryFg
+                    color = if (isError) colors.textPrimary else colors.textSecondary
                 )
             }
         }
@@ -366,87 +338,70 @@ fun TabGlyph(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Square)
+        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round)
         when (tab) {
             AppTab.HOME -> {
-                drawRect(
-                    color = color,
-                    topLeft = Offset(w * 0.14f, h * 0.14f),
-                    size = Size(w * 0.72f, h * 0.72f),
-                    style = stroke
-                )
-                drawLine(color, Offset(w * 0.3f, h * 0.58f), Offset(w * 0.7f, h * 0.58f), strokeWidth = w * 0.12f)
-                drawLine(color, Offset(w * 0.3f, h * 0.38f), Offset(w * 0.56f, h * 0.38f), strokeWidth = w * 0.12f)
+                drawCircle(color = color, radius = w * 0.22f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                for (angle in 0 until 8) {
+                    val rad = Math.toRadians(angle * 45.0)
+                    val sx = w * 0.5f + (w * 0.31f * kotlin.math.cos(rad)).toFloat()
+                    val sy = h * 0.5f + (h * 0.31f * kotlin.math.sin(rad)).toFloat()
+                    val ex = w * 0.5f + (w * 0.42f * kotlin.math.cos(rad)).toFloat()
+                    val ey = h * 0.5f + (h * 0.42f * kotlin.math.sin(rad)).toFloat()
+                    drawLine(color, Offset(sx, sy), Offset(ex, ey), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                }
             }
             AppTab.STORAGE -> {
-                drawRect(
+                drawRoundRect(
                     color = color,
-                    topLeft = Offset(w * 0.14f, h * 0.18f),
-                    size = Size(w * 0.72f, h * 0.64f),
+                    topLeft = Offset(w * 0.16f, h * 0.20f),
+                    size = Size(w * 0.68f, h * 0.60f),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
                     style = stroke
                 )
-                drawLine(color, Offset(w * 0.14f, h * 0.58f), Offset(w * 0.86f, h * 0.58f), strokeWidth = w * 0.11f)
-                drawRect(color = color, topLeft = Offset(w * 0.64f, h * 0.67f), size = Size(w * 0.11f, h * 0.08f))
+                drawLine(color, Offset(w * 0.18f, h * 0.58f), Offset(w * 0.82f, h * 0.58f), strokeWidth = w * 0.085f)
+                drawCircle(color = color, radius = w * 0.055f, center = Offset(w * 0.66f, h * 0.69f))
             }
             AppTab.RAM -> {
-                drawRect(
+                drawRoundRect(
                     color = color,
-                    topLeft = Offset(w * 0.24f, h * 0.24f),
-                    size = Size(w * 0.52f, h * 0.52f),
+                    topLeft = Offset(w * 0.25f, h * 0.25f),
+                    size = Size(w * 0.50f, h * 0.50f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
                     style = stroke
                 )
                 for (p in listOf(0.38f, 0.62f)) {
-                    drawLine(color, Offset(w * p, h * 0.06f), Offset(w * p, h * 0.22f), strokeWidth = w * 0.11f)
-                    drawLine(color, Offset(w * p, h * 0.78f), Offset(w * p, h * 0.94f), strokeWidth = w * 0.11f)
-                    drawLine(color, Offset(w * 0.06f, h * p), Offset(w * 0.22f, h * p), strokeWidth = w * 0.11f)
-                    drawLine(color, Offset(w * 0.78f, h * p), Offset(w * 0.94f, h * p), strokeWidth = w * 0.11f)
+                    drawLine(color, Offset(w * p, h * 0.09f), Offset(w * p, h * 0.22f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * p, h * 0.78f), Offset(w * p, h * 0.91f), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.09f, h * p), Offset(w * 0.22f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.78f, h * p), Offset(w * 0.91f, h * p), strokeWidth = w * 0.085f, cap = StrokeCap.Round)
                 }
             }
             AppTab.AUTO -> {
-                drawRect(
+                drawRoundRect(
                     color = color,
-                    topLeft = Offset(w * 0.16f, h * 0.16f),
-                    size = Size(w * 0.68f, h * 0.68f),
+                    topLeft = Offset(w * 0.16f, h * 0.18f),
+                    size = Size(w * 0.68f, h * 0.64f),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
                     style = stroke
                 )
-                drawLine(color, Offset(w * 0.5f, h * 0.30f), Offset(w * 0.5f, h * 0.54f), strokeWidth = w * 0.12f)
-                drawLine(color, Offset(w * 0.5f, h * 0.54f), Offset(w * 0.68f, h * 0.64f), strokeWidth = w * 0.12f)
+                drawLine(color, Offset(w * 0.34f, h * 0.42f), Offset(w * 0.66f, h * 0.42f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.34f, h * 0.60f), Offset(w * 0.56f, h * 0.60f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
             }
             AppTab.VOICE -> {
-                drawRect(
+                drawRoundRect(
                     color = color,
-                    topLeft = Offset(w * 0.34f, h * 0.12f),
+                    topLeft = Offset(w * 0.34f, h * 0.14f),
                     size = Size(w * 0.32f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
                     style = stroke
                 )
-                drawLine(color, Offset(w * 0.22f, h * 0.44f), Offset(w * 0.22f, h * 0.64f), strokeWidth = w * 0.11f)
-                drawLine(color, Offset(w * 0.78f, h * 0.44f), Offset(w * 0.78f, h * 0.64f), strokeWidth = w * 0.11f)
-                drawLine(color, Offset(w * 0.22f, h * 0.64f), Offset(w * 0.78f, h * 0.64f), strokeWidth = w * 0.11f)
-                drawLine(color, Offset(w * 0.5f, h * 0.64f), Offset(w * 0.5f, h * 0.88f), strokeWidth = w * 0.11f)
-                drawLine(color, Offset(w * 0.32f, h * 0.88f), Offset(w * 0.68f, h * 0.88f), strokeWidth = w * 0.11f)
+                drawLine(color, Offset(w * 0.24f, h * 0.50f), Offset(w * 0.24f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.76f, h * 0.50f), Offset(w * 0.76f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.24f, h * 0.62f), Offset(w * 0.76f, h * 0.62f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.5f, h * 0.62f), Offset(w * 0.5f, h * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.34f, h * 0.86f), Offset(w * 0.66f, h * 0.86f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
             }
         }
-    }
-}
-
-@Composable
-fun MonogramBadge(modifier: Modifier = Modifier.size(38.dp)) {
-    val colors = LocalPocketColors.current
-    Box(
-        modifier = modifier
-            .padding(end = 3.dp, bottom = 3.dp)
-            .brutalShadow(color = colors.shadow, offsetX = 3.dp, offsetY = 3.dp, cornerRadius = 4.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(colors.accent)
-            .border(2.dp, colors.border, RoundedCornerShape(4.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "PC",
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Black,
-            fontSize = 14.sp,
-            color = colors.onAccent
-        )
     }
 }

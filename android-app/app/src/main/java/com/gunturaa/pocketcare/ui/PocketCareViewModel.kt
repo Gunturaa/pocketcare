@@ -5,10 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gunturaa.pocketcare.core.AndroidMediaController
+import com.gunturaa.pocketcare.core.AndroidUtilityController
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.core.DeviceMonitor
 import com.gunturaa.pocketcare.core.GasClient
@@ -74,11 +77,13 @@ data class PocketUiState(
     val cloudTestOk: Boolean? = null,
     val linuxConfig: LinuxAgentConfig = LinuxAgentConfig("", ""),
     val isTestingLinux: Boolean = false,
+    val isRunningLinuxAction: Boolean = false,
     val linuxTestMessage: String? = null,
     val linuxTestOk: Boolean? = null,
     val xiaozhiConfig: XiaozhiConfig = XiaozhiConfig(PocketCarePrefs.DEFAULT_XIAOZHI_OTA, "", "", "", ""),
     val xiaozhiState: XiaozhiState = XiaozhiState.DISCONNECTED,
     val xiaozhiEmotion: String = "",
+    val autoListenEnabled: Boolean = false,
     val xiaozhiActivationCode: String? = null,
     val xiaozhiActivationMessage: String? = null,
     val xiaozhiError: String? = null,
@@ -182,6 +187,17 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         val next = !_uiState.value.isDarkTheme
         prefs.isDarkTheme = next
         _uiState.update { it.copy(isDarkTheme = next) }
+    }
+
+    fun toggleAutoListen() {
+        val next = !_uiState.value.autoListenEnabled
+        xiaozhiClient.autoListenEnabled = next
+        _uiState.update {
+            it.copy(
+                autoListenEnabled = next,
+                snackbarMessage = if (next) "Mode Hands-Free aktif: otomatis dengar setelah Xiaozhi selesai bicara." else "Mode Manual aktif."
+            )
+        }
     }
 
     fun openSettings(show: Boolean) {
@@ -337,12 +353,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                     } else {
                         "Salinan lokal tetap dipertahankan"
                     }
-                    db.logActivity(
-                        ByteFormatter.formatIsoNow(),
-                        "Cloud",
-                        "Offload $uploadedCount file ke Google Drive",
-                        note
-                    )
+                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Offload $uploadedCount file ke Google Drive", note)
                 }
             }
 
@@ -432,15 +443,9 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             withContext(Dispatchers.IO) {
                 db.insertFinance(entry)
                 val sign = if (direction == "IN") "+" else "-"
-                db.logActivity(
-                    iso,
-                    "Finance",
-                    "Catat manual ($sign${ByteFormatter.formatRupiah(amount)})",
-                    merchant.trim()
-                )
+                db.logActivity(iso, "Finance", "Catat manual ($sign${ByteFormatter.formatRupiah(amount)})", merchant.trim())
             }
-            val wifiOnly = _uiState.value.automation.wifiOnlySync
-            CloudSyncWorker.enqueueImmediate(getApplication(), wifiOnly)
+            CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
             _uiState.update {
                 it.copy(
                     showAddFinanceModal = false,
@@ -459,25 +464,28 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
 
     fun saveCloudConfig(config: CloudConfig) {
         prefs.saveCloudConfig(config)
-        _uiState.update {
-            it.copy(
-                cloudConfig = prefs.getCloudConfig(),
-                snackbarMessage = "Pengaturan cloud tersimpan."
-            )
-        }
+        _uiState.update { it.copy(cloudConfig = prefs.getCloudConfig(), snackbarMessage = "Pengaturan cloud tersimpan.") }
     }
 
     fun testCloudConnection(draftConfig: CloudConfig) {
         viewModelScope.launch {
             _uiState.update { it.copy(isTestingCloud = true, cloudTestMessage = null, cloudTestOk = null) }
             val res = withContext(Dispatchers.IO) { gasClient.ping(draftConfig) }
-            _uiState.update {
-                it.copy(
-                    isTestingCloud = false,
-                    cloudTestOk = res.ok,
-                    cloudTestMessage = res.message
-                )
-            }
+            _uiState.update { it.copy(isTestingCloud = false, cloudTestOk = res.ok, cloudTestMessage = res.message) }
+        }
+    }
+
+    fun exportMonthlyPdf() {
+        val config = _uiState.value.cloudConfig
+        if (!config.isConfigured) {
+            _uiState.update { it.copy(snackbarMessage = "Atur Google Apps Script di Pengaturan dulu.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingCloud = true) }
+            val res = withContext(Dispatchers.IO) { gasClient.exportMonthlyPdf(config) }
+            val msg = if (res.ok) "Laporan PDF Bulanan berhasil disimpan ke folder Reports Google Drive." else "Gagal ekspor PDF: ${res.message}"
+            _uiState.update { it.copy(isSyncingCloud = false, snackbarMessage = msg) }
         }
     }
 
@@ -510,12 +518,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 val tel = monitor.readTelemetry()
                 val telOk = gasClient.sendTelemetry(config, tel, prefs.getFreedBytesTotal())
                 if (financeSynced > 0 || alertsSynced > 0 || telOk) {
-                    db.logActivity(
-                        ByteFormatter.formatIsoNow(),
-                        "Cloud",
-                        "Sinkronisasi cloud berhasil",
-                        "Keuangan: $financeSynced, Keamanan: $alertsSynced"
-                    )
+                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Sinkronisasi cloud berhasil", "Keuangan: $financeSynced, Alert: $alertsSynced")
                     "Sinkron selesai ($financeSynced transaksi, $alertsSynced alert)"
                 } else {
                     "Sinkron gagal. Periksa koneksi internet dan token Apps Script."
@@ -528,25 +531,102 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
 
     fun saveLinuxConfig(config: LinuxAgentConfig) {
         prefs.saveLinuxAgentConfig(config)
-        _uiState.update {
-            it.copy(
-                linuxConfig = prefs.getLinuxAgentConfig(),
-                snackbarMessage = "Pengaturan Laptop Linux tersimpan."
-            )
-        }
+        _uiState.update { it.copy(linuxConfig = prefs.getLinuxAgentConfig(), snackbarMessage = "Pengaturan Laptop Linux tersimpan.") }
     }
 
     fun testLinuxConnection(draftConfig: LinuxAgentConfig) {
         viewModelScope.launch {
             _uiState.update { it.copy(isTestingLinux = true, linuxTestMessage = null, linuxTestOk = null) }
             val res = withContext(Dispatchers.IO) { linuxClient.ping(draftConfig) }
-            _uiState.update {
-                it.copy(
-                    isTestingLinux = false,
-                    linuxTestOk = res.ok,
-                    linuxTestMessage = res.message
-                )
+            _uiState.update { it.copy(isTestingLinux = false, linuxTestOk = res.ok, linuxTestMessage = res.message) }
+        }
+    }
+
+    fun triggerLinuxAction(action: String, extras: Map<String, Any> = emptyMap()) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningLinuxAction = true) }
+            val res = withContext(Dispatchers.IO) {
+                linuxClient.sendAction(_uiState.value.linuxConfig, action, extras, timeoutMs = 12_000)
             }
+            if (res.ok) {
+                withContext(Dispatchers.IO) {
+                    db.logActivity(ByteFormatter.formatIsoNow(), "Linux", "Aksi $action berhasil", res.message)
+                }
+            }
+            _uiState.update { it.copy(isRunningLinuxAction = false, snackbarMessage = res.message) }
+            refreshAll()
+        }
+    }
+
+    fun pushClipboardToLaptop() {
+        val text = AndroidUtilityController.readPhoneClipboard(getApplication())
+        if (text.isBlank()) {
+            _uiState.update { it.copy(snackbarMessage = "Clipboard HP sedang kosong.") }
+            return
+        }
+        triggerLinuxAction("clipboard_set", mapOf("text" to text))
+    }
+
+    fun pullClipboardFromLaptop() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningLinuxAction = true) }
+            val res = withContext(Dispatchers.IO) {
+                linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_get")
+            }
+            val msg = if (res.ok) {
+                val clip = try {
+                    JSONObject(res.rawJson).optString("clipboard", "")
+                } catch (_: Exception) {
+                    ""
+                }
+                if (clip.isNotBlank()) {
+                    AndroidUtilityController.writePhoneClipboard(getApplication(), clip)
+                    "Clipboard laptop disalin ke HP (${clip.take(40)})."
+                } else {
+                    "Clipboard laptop kosong."
+                }
+            } else {
+                res.message
+            }
+            _uiState.update { it.copy(isRunningLinuxAction = false, snackbarMessage = msg) }
+        }
+    }
+
+    fun sendFileUriToLaptop(uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningLinuxAction = true) }
+            val msg = withContext(Dispatchers.IO) {
+                try {
+                    var fileName = "file_${System.currentTimeMillis()}"
+                    ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                        val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (c.moveToFirst() && nameIdx >= 0) {
+                            fileName = c.getString(nameIdx) ?: fileName
+                        }
+                    }
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@withContext "Gagal membaca file dari HP."
+                    if (bytes.size > 15 * 1024 * 1024) {
+                        return@withContext "Batas kirim file langsung adalah 15 MB."
+                    }
+                    val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    val res = linuxClient.sendAction(
+                        _uiState.value.linuxConfig,
+                        "upload_file",
+                        mapOf("fileName" to fileName, "base64Data" to encoded),
+                        timeoutMs = 30_000
+                    )
+                    if (res.ok) {
+                        db.logActivity(ByteFormatter.formatIsoNow(), "Linux", "Kirim file ke laptop", fileName)
+                    }
+                    res.message
+                } catch (e: Exception) {
+                    "Gagal mengirim file: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
+            _uiState.update { it.copy(isRunningLinuxAction = false, snackbarMessage = msg) }
+            refreshAll()
         }
     }
 
@@ -554,12 +634,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         val current = prefs.getXiaozhiConfig()
         val updated = current.copy(otaUrl = otaUrl.trim().ifBlank { PocketCarePrefs.DEFAULT_XIAOZHI_OTA })
         prefs.saveXiaozhiConfig(updated)
-        _uiState.update {
-            it.copy(
-                xiaozhiConfig = prefs.getXiaozhiConfig(),
-                snackbarMessage = "URL server Xiaozhi tersimpan."
-            )
-        }
+        _uiState.update { it.copy(xiaozhiConfig = prefs.getXiaozhiConfig(), snackbarMessage = "URL server Xiaozhi tersimpan.") }
     }
 
     fun connectXiaozhi() {
@@ -585,10 +660,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
 
-            val updatedCfg = currentCfg.copy(
-                wsUrl = otaRes.wsUrl,
-                wsToken = otaRes.wsToken
-            )
+            val updatedCfg = currentCfg.copy(wsUrl = otaRes.wsUrl, wsToken = otaRes.wsToken)
             prefs.saveXiaozhiConfig(updatedCfg)
             _uiState.update { it.copy(xiaozhiConfig = updatedCfg) }
 
@@ -604,19 +676,14 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 return@launch
             }
 
+            xiaozhiClient.autoListenEnabled = _uiState.value.autoListenEnabled
             xiaozhiClient.connect(updatedCfg)
         }
     }
 
     fun disconnectXiaozhi() {
         xiaozhiClient.disconnect()
-        _uiState.update {
-            it.copy(
-                xiaozhiState = XiaozhiState.DISCONNECTED,
-                xiaozhiEmotion = "",
-                xiaozhiError = null
-            )
-        }
+        _uiState.update { it.copy(xiaozhiState = XiaozhiState.DISCONNECTED, xiaozhiEmotion = "", xiaozhiError = null) }
     }
 
     fun startXiaozhiListening() {
@@ -642,7 +709,6 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
 
         appendVoiceMessage(isUser = true, text = prompt, actionTag = null)
 
-        // Check local deterministic intents first (instant execution even offline).
         val intent = VoiceCommandRouter.route(prompt)
         if (intent is VoiceIntent.FreeChat) {
             if (xiaozhiClient.isConnected()) {
@@ -650,8 +716,8 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             } else {
                 appendVoiceMessage(
                     isUser = false,
-                    text = "Xiaozhi AI belum terhubung. Tekan HUBUNGKAN XIAOZHI di atas (pakai kode 6 digit xiaozhi.me) untuk ngobrol langsung dengan Xiaozhi asli.",
-                    actionTag = "INFO"
+                    text = "Xiaozhi AI belum terhubung. Ketuk karakter Xiaozhi atau tombol Hubungkan untuk mengobrol dengan Xiaozhi asli.",
+                    actionTag = "Info"
                 )
             }
             return
@@ -672,37 +738,35 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             is VoiceIntent.PlayMusic -> {
                 if (intent.targetLaptop) {
                     val res = linuxClient.sendAction(_uiState.value.linuxConfig, "play_music", mapOf("query" to intent.query))
-                    "LINUX MUSIK" to res.message
+                    "Linux Musik" to res.message
                 } else {
                     mainHandler.post { AndroidMediaController.playMusicOnPhone(ctx, intent.query) }
-                    "MUSIK HP" to "Memutar \"${intent.query.ifBlank { "musik" }}\" di HP."
+                    "Musik HP" to "Memutar \"${intent.query.ifBlank { "musik" }}\" di HP."
                 }
             }
             is VoiceIntent.MediaControl -> {
                 if (intent.targetLaptop) {
                     val res = linuxClient.sendAction(_uiState.value.linuxConfig, "media_${intent.command}")
-                    "LINUX MUSIK" to res.message
+                    "Linux Musik" to res.message
                 } else {
-                    val msg = AndroidMediaController.dispatchMediaKey(ctx, intent.command)
-                    "MUSIK HP" to msg
+                    "Musik HP" to AndroidMediaController.dispatchMediaKey(ctx, intent.command)
                 }
             }
             is VoiceIntent.SetVolume -> {
                 if (intent.targetLaptop) {
                     val res = linuxClient.sendAction(_uiState.value.linuxConfig, "set_volume", mapOf("value" to intent.percent))
-                    "LINUX VOL" to res.message
+                    "Linux Vol" to res.message
                 } else {
-                    val msg = AndroidMediaController.setPhoneVolume(ctx, intent.percent)
-                    "VOLUME HP" to msg
+                    "Volume HP" to AndroidMediaController.setPhoneVolume(ctx, intent.percent)
                 }
             }
             is VoiceIntent.CheckStatus -> {
                 if (intent.targetLaptop) {
                     val res = linuxClient.sendAction(_uiState.value.linuxConfig, "system_status")
-                    "LINUX STATUS" to res.message
+                    "Linux Status" to res.message
                 } else {
                     val tel = monitor.readTelemetry()
-                    "STATUS HP" to "RAM bebas HP ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}, " +
+                    "Status HP" to "RAM bebas HP ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}, " +
                         "storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%."
                 }
             }
@@ -711,11 +775,72 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             }
             is VoiceIntent.LinuxAction -> {
                 val extras = if (intent.appName.isNotBlank()) mapOf("app" to intent.appName) else emptyMap()
-                val res = linuxClient.sendAction(_uiState.value.linuxConfig, intent.action, extras)
-                "LINUX" to res.message
+                val res = linuxClient.sendAction(_uiState.value.linuxConfig, intent.action, extras, timeoutMs = 12_000)
+                "Linux" to res.message
             }
-            is VoiceIntent.FreeChat -> "INFO" to ""
+            is VoiceIntent.DailySummary -> {
+                "Rekap" to computeDailySummaryText()
+            }
+            is VoiceIntent.SetTimer -> {
+                mainHandler.post { AndroidUtilityController.setTimer(ctx, intent.minutes, intent.label) }
+                "Timer" to "Memasang timer ${intent.minutes} menit di HP."
+            }
+            is VoiceIntent.SetAlarm -> {
+                mainHandler.post { AndroidUtilityController.setAlarm(ctx, intent.hour, intent.minute, intent.label) }
+                "Alarm" to "Memasang alarm pukul %02d:%02d di HP.".format(intent.hour, intent.minute)
+            }
+            is VoiceIntent.ClipboardSync -> {
+                if (intent.toLaptop) {
+                    val txt = AndroidUtilityController.readPhoneClipboard(ctx)
+                    if (txt.isBlank()) {
+                        "Clipboard" to "Clipboard HP kosong."
+                    } else {
+                        val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_set", mapOf("text" to txt))
+                        "Clipboard" to res.message
+                    }
+                } else {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_get")
+                    if (res.ok) {
+                        val clip = try { JSONObject(res.rawJson).optString("clipboard", "") } catch (_: Exception) { "" }
+                        if (clip.isNotBlank()) {
+                            mainHandler.post { AndroidUtilityController.writePhoneClipboard(ctx, clip) }
+                            "Clipboard" to "Clipboard laptop disalin ke HP: ${clip.take(60)}"
+                        } else {
+                            "Clipboard" to "Clipboard laptop kosong."
+                        }
+                    } else {
+                        "Clipboard" to res.message
+                    }
+                }
+            }
+            is VoiceIntent.FreeChat -> "Info" to ""
         }
+    }
+
+    private fun computeDailySummaryText(): String {
+        val cfg = _uiState.value.cloudConfig
+        if (cfg.isConfigured) {
+            val res = gasClient.fetchDailySummary(cfg)
+            if (res.ok) {
+                try {
+                    val data = JSONObject(res.rawJson).optJSONObject("data")
+                    if (data != null) {
+                        val out = data.optLong("totalOut", 0L)
+                        val inc = data.optLong("totalIn", 0L)
+                        val count = data.optInt("txCount", 0)
+                        val limit = data.optLong("dailyBudgetLimit", 0L)
+                        val budgetNote = if (limit > 0 && out > limit) " Peringatan: melebihi batas harian ${ByteFormatter.formatRupiah(limit)}." else ""
+                        return "Rekap Google Sheets hari ini: pengeluaran ${ByteFormatter.formatRupiah(out)}, pemasukan ${ByteFormatter.formatRupiah(inc)} ($count transaksi).$budgetNote"
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val todayPrefix = ByteFormatter.formatIsoNow().substring(0, 10)
+        val entries = db.listFinance(100).filter { it.timestamp.startsWith(todayPrefix) }
+        val totalOut = entries.filter { it.direction != "IN" }.sumOf { it.amount }
+        val totalIn = entries.filter { it.direction == "IN" }.sumOf { it.amount }
+        return "Rekap lokal hari ini: pengeluaran ${ByteFormatter.formatRupiah(totalOut)}, pemasukan ${ByteFormatter.formatRupiah(totalIn)} (${entries.size} transaksi)."
     }
 
     private fun executeMcpTool(name: String, args: JSONObject): Pair<Boolean, String> {
@@ -780,10 +905,50 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 val res = linuxClient.sendAction(_uiState.value.linuxConfig, action, extras)
                 res.ok to res.message
             }
+            "get_daily_summary" -> true to computeDailySummaryText()
+            "set_alarm_or_timer" -> {
+                val kind = args.optString("type", "timer").lowercase()
+                val label = args.optString("label", "Xiaozhi")
+                if (kind == "alarm") {
+                    val h = args.optInt("hour", 7)
+                    val m = args.optInt("minute", 0)
+                    mainHandler.post { AndroidUtilityController.setAlarm(ctx, h, m, label) }
+                    true to "Alarm pukul %02d:%02d dipasang.".format(h, m)
+                } else {
+                    val mins = args.optInt("minutes", 5)
+                    mainHandler.post { AndroidUtilityController.setTimer(ctx, mins, label) }
+                    true to "Timer $mins menit dipasang."
+                }
+            }
+            "sync_clipboard_linux" -> {
+                val dir = args.optString("direction", "to_laptop")
+                if (dir == "from_laptop") {
+                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_get")
+                    val clip = try { JSONObject(res.rawJson).optString("clipboard", "") } catch (_: Exception) { "" }
+                    if (res.ok && clip.isNotBlank()) {
+                        mainHandler.post { AndroidUtilityController.writePhoneClipboard(ctx, clip) }
+                        true to "Clipboard laptop disalin ke HP: ${clip.take(60)}"
+                    } else {
+                        false to res.message
+                    }
+                } else {
+                    val text = args.optString("text", "").ifBlank { AndroidUtilityController.readPhoneClipboard(ctx) }
+                    if (text.isBlank()) false to "Clipboard HP kosong."
+                    else {
+                        val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_set", mapOf("text" to text))
+                        res.ok to res.message
+                    }
+                }
+            }
+            "laptop_quick_action" -> {
+                val act = args.optString("action", "")
+                val res = linuxClient.sendAction(_uiState.value.linuxConfig, act, timeoutMs = 12_000)
+                res.ok to res.message
+            }
             else -> false to "Tool $name tidak tersedia."
         }
 
-        appendVoiceMessage(isUser = false, text = result, actionTag = "MCP:$name")
+        appendVoiceMessage(isUser = false, text = result, actionTag = "MCP")
         refreshAll()
         return ok to result
     }
@@ -811,7 +976,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         val label = if (direction == "IN") "pemasukan" else "pengeluaran"
         db.logActivity(iso, "Xiaozhi", "Catat $label ${ByteFormatter.formatRupiah(amount)}", merchant)
         CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
-        return "SHEETS" to "Tercatat $label ${ByteFormatter.formatRupiah(amount)} untuk $merchant dan masuk antrean Google Sheets."
+        return "Sheets" to "Tercatat $label ${ByteFormatter.formatRupiah(amount)} untuk $merchant dan masuk antrean Google Sheets."
     }
 
     private fun appendVoiceMessage(isUser: Boolean, text: String, actionTag: String?) {

@@ -29,10 +29,26 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      - name: Prepare Release Keystore for Signed ~1.6MB APK
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > /tmp/pocketcare-release.jks
+          else
+            keytool -genkeypair -v -keystore /tmp/pocketcare-release.jks -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 -alias pocketcare \
+              -storepass pocketcare123 -keypass pocketcare123 \
+              -dname "CN=PocketCare, OU=Personal, O=Gunturaa, L=Indonesia, ST=ID, C=ID"
+          fi
+
       - name: Run unit tests
         run: gradle testDebugUnitTest
 
-      - name: Build Debug and Release APKs
+      - name: Build Debug and Signed Release APKs
+        env:
+          POCKETCARE_KEYSTORE_PATH: /tmp/pocketcare-release.jks
+          POCKETCARE_KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD || 'pocketcare123' }}
+          POCKETCARE_KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'pocketcare' }}
+          POCKETCARE_KEY_PASS: ${{ secrets.KEY_PASSWORD || 'pocketcare123' }}
         run: gradle assembleDebug assembleRelease
 
       - name: Upload Debug APK
@@ -41,7 +57,7 @@ jobs:
           name: PocketCare-debug-apk
           path: android-app/app/build/outputs/apk/debug/*.apk
 
-      - name: Upload Release Unsigned APK
+      - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
           name: PocketCare-release-apk

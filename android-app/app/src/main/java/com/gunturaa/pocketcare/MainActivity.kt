@@ -47,10 +47,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gunturaa.pocketcare.data.AppTab
+import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
-import com.gunturaa.pocketcare.ui.components.MonogramBadge
 import com.gunturaa.pocketcare.ui.components.TabGlyph
-import com.gunturaa.pocketcare.ui.components.brutalShadow
+import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
 import com.gunturaa.pocketcare.ui.screens.AutoScreen
 import com.gunturaa.pocketcare.ui.screens.HomeScreen
 import com.gunturaa.pocketcare.ui.screens.RamScreen
@@ -83,8 +83,18 @@ class MainActivity : ComponentActivity() {
         if (granted) viewModel.startXiaozhiListening()
     }
 
+    private val filePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.sendFileUriToLaptop(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
+
         setContent {
             val state by viewModel.uiState.collectAsState()
             val snackbarHostState = remember { SnackbarHostState() }
@@ -104,14 +114,17 @@ class MainActivity : ComponentActivity() {
                     containerColor = colors.bg,
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
-                        PocketTopBar(
+                        EditorialTopBar(
                             isDark = state.isDarkTheme,
+                            xiaozhiState = state.xiaozhiState,
+                            xiaozhiEmotion = state.xiaozhiEmotion,
+                            onOpenXiaozhi = { viewModel.selectTab(AppTab.VOICE) },
                             onToggleTheme = { viewModel.toggleTheme() },
                             onOpenSettings = { viewModel.openSettings(true) }
                         )
                     },
                     bottomBar = {
-                        PocketBottomBar(
+                        EditorialBottomBar(
                             selected = state.selectedTab,
                             onSelect = { viewModel.selectTab(it) }
                         )
@@ -160,7 +173,12 @@ class MainActivity : ComponentActivity() {
                                 onSubmitManualFinance = { amt, dir, merchant, cat ->
                                     viewModel.addManualFinance(amt, dir, merchant, cat)
                                 },
-                                onSyncNow = { viewModel.syncCloudNow() }
+                                onSyncNow = { viewModel.syncCloudNow() },
+                                onExportMonthlyPdf = { viewModel.exportMonthlyPdf() },
+                                onPushClipboard = { viewModel.pushClipboardToLaptop() },
+                                onPullClipboard = { viewModel.pullClipboardFromLaptop() },
+                                onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) },
+                                onTriggerLaptopAction = { viewModel.triggerLinuxAction(it) }
                             )
                             AppTab.VOICE -> VoiceScreen(
                                 state = state,
@@ -169,6 +187,7 @@ class MainActivity : ComponentActivity() {
                                 onStartListening = { startXiaozhiMicWithPermission() },
                                 onStopListening = { viewModel.stopXiaozhiListening() },
                                 onAbortSpeaking = { viewModel.abortXiaozhiSpeaking() },
+                                onToggleAutoListen = { viewModel.toggleAutoListen() },
                                 onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
                                 onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
                                 onClearHistory = { viewModel.clearVoiceHistory() },
@@ -203,9 +222,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshAll()
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        val target = intent?.getStringExtra(EXTRA_OPEN_TAB) ?: return
+        if (target == "VOICE") {
+            viewModel.selectTab(AppTab.VOICE)
+        }
     }
 
     private fun startXiaozhiMicWithPermission() {
@@ -256,11 +287,18 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_SETTINGS))
         }
     }
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+    }
 }
 
 @Composable
-private fun PocketTopBar(
+private fun EditorialTopBar(
     isDark: Boolean,
+    xiaozhiState: XiaozhiState,
+    xiaozhiEmotion: String,
+    onOpenXiaozhi: () -> Unit,
     onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -274,81 +312,90 @@ private fun PocketTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MonogramBadge()
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "POCKETCARE",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Black,
-                        color = colors.textPrimary
+            Text(
+                text = "PocketCare",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.textPrimary
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Signature Hilo-inspired Xiaozhi character pill button in top bar
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(colors.accent)
+                        .clickable(onClick = onOpenXiaozhi)
+                        .semantics { contentDescription = "Buka asisten suara Xiaozhi" }
+                        .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    XiaozhiMascot(
+                        state = xiaozhiState,
+                        emotion = xiaozhiEmotion,
+                        size = 24.dp,
+                        inverted = true
                     )
                     Text(
-                        text = "Xiaozhi AI & Perawatan 3/32",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
+                        text = "Xiaozhi",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onAccent
                     )
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeaderBrutalAction(
-                    label = if (isDark) "TERANG" else "GELAP",
-                    contentDesc = "Ubah tema aplikasi",
-                    highlight = false,
+
+                HeaderSoftPill(
+                    label = if (isDark) "Terang" else "Gelap",
+                    contentDesc = "Ubah mode terang dan gelap",
                     onClick = onToggleTheme
                 )
-                HeaderBrutalAction(
-                    label = "CLOUD",
-                    contentDesc = "Buka pengaturan cloud, xiaozhi, linux, dan izin",
-                    highlight = true,
+                HeaderSoftPill(
+                    label = "Atur",
+                    contentDesc = "Buka pengaturan",
                     onClick = onOpenSettings
                 )
             }
         }
-        HorizontalDivider(color = colors.border, thickness = 2.5.dp)
     }
 }
 
 @Composable
-private fun HeaderBrutalAction(
+private fun HeaderSoftPill(
     label: String,
     contentDesc: String,
-    highlight: Boolean,
     onClick: () -> Unit
 ) {
     val colors = LocalPocketColors.current
-    val bg = if (highlight) colors.accent else colors.surface
-    val fg = if (highlight) colors.onAccent else colors.textPrimary
-
     Box(
         modifier = Modifier
-            .padding(end = 2.dp, bottom = 2.dp)
-            .brutalShadow(color = colors.shadow, offsetX = 2.dp, offsetY = 2.dp, cornerRadius = 4.dp)
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(bg)
-            .border(2.dp, colors.border, RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.surfaceVariant)
+            .border(1.dp, colors.border, RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .semantics { contentDescription = contentDesc }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Black,
-            color = fg
+            color = colors.textPrimary
         )
     }
 }
 
 @Composable
-private fun PocketBottomBar(
+private fun EditorialBottomBar(
     selected: AppTab,
     onSelect: (AppTab) -> Unit
 ) {
@@ -358,33 +405,23 @@ private fun PocketBottomBar(
             .fillMaxWidth()
             .background(colors.surface)
     ) {
-        HorizontalDivider(color = colors.border, thickness = 2.5.dp)
+        HorizontalDivider(color = colors.border, thickness = 1.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             for (tab in AppTab.entries) {
                 val active = tab == selected
-                val bg = if (active) colors.accent else colors.surface
-                val fg = if (active) colors.onAccent else colors.textPrimary
+                val fg = if (active) colors.textPrimary else colors.textSecondary
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = if (active) 2.dp else 0.dp, bottom = if (active) 2.dp else 0.dp)
-                        .then(
-                            if (active) {
-                                Modifier.brutalShadow(color = colors.shadow, offsetX = 2.dp, offsetY = 2.dp, cornerRadius = 4.dp)
-                            } else {
-                                Modifier
-                            }
-                        )
                         .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(bg)
-                        .border(if (active) 2.dp else 1.dp, if (active) colors.border else colors.border.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (active) colors.surfaceVariant else colors.surface)
                         .clickable { onSelect(tab) }
                         .padding(vertical = 6.dp, horizontal = 2.dp),
                     contentAlignment = Alignment.Center
@@ -394,7 +431,7 @@ private fun PocketBottomBar(
                         Text(
                             text = tab.label,
                             fontSize = 11.sp,
-                            fontWeight = if (active) FontWeight.Black else FontWeight.Bold,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = fg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

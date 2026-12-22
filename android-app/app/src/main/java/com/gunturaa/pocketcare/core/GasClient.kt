@@ -27,6 +27,28 @@ class GasClient {
         return postJson(config.gasUrl, body)
     }
 
+    fun fetchDailySummary(config: CloudConfig): GasResponse {
+        if (!config.isConfigured) {
+            return GasResponse(false, "Google Apps Script belum dikonfigurasi.")
+        }
+        val body = JSONObject().apply {
+            put("token", config.apiToken)
+            put("action", "summary")
+        }
+        return postJson(config.gasUrl, body)
+    }
+
+    fun exportMonthlyPdf(config: CloudConfig): GasResponse {
+        if (!config.isConfigured) {
+            return GasResponse(false, "Google Apps Script belum dikonfigurasi.")
+        }
+        val body = JSONObject().apply {
+            put("token", config.apiToken)
+            put("action", "export_pdf")
+        }
+        return postJson(config.gasUrl, body, timeoutMs = 30_000)
+    }
+
     fun syncFinanceBatch(config: CloudConfig, entries: List<FinanceEntry>): Pair<Boolean, List<String>> {
         if (!config.isConfigured || entries.isEmpty()) return false to emptyList()
         val arr = JSONArray()

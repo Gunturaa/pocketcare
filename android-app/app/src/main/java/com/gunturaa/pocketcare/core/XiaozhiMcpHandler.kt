@@ -150,6 +150,49 @@ object XiaozhiMcpHandler {
                 required = listOf("action")
             )
         )
+        arr.put(
+            toolDef(
+                name = "get_daily_summary",
+                description = "Ambil ringkasan total pengeluaran dan pemasukan hari ini dari PocketCare dan Google Sheets.",
+                props = JSONObject(),
+                required = emptyList()
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "set_alarm_or_timer",
+                description = "Pasang timer (menit) atau alarm (jam dan menit) di HP Android.",
+                props = JSONObject().apply {
+                    put("type", JSONObject().put("type", "string").put("description", "timer atau alarm"))
+                    put("minutes", JSONObject().put("type", "integer").put("description", "Durasi menit untuk timer"))
+                    put("hour", JSONObject().put("type", "integer").put("description", "Jam 0-23 untuk alarm"))
+                    put("minute", JSONObject().put("type", "integer").put("description", "Menit 0-59 untuk alarm"))
+                    put("label", JSONObject().put("type", "string").put("description", "Keterangan timer atau alarm"))
+                },
+                required = listOf("type")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "sync_clipboard_linux",
+                description = "Sinkronkan clipboard teks antara HP Android dan laptop Linux Mint.",
+                props = JSONObject().apply {
+                    put("direction", JSONObject().put("type", "string").put("description", "to_laptop atau from_laptop"))
+                    put("text", JSONObject().put("type", "string").put("description", "Opsional teks yang dikirim ke laptop"))
+                },
+                required = listOf("direction")
+            )
+        )
+        arr.put(
+            toolDef(
+                name = "laptop_quick_action",
+                description = "Aksi cepat laptop Linux Mint: screenshot, slide_next, slide_prev, atau boss_key (mute + kunci layar).",
+                props = JSONObject().apply {
+                    put("action", JSONObject().put("type", "string").put("description", "screenshot, slide_next, slide_prev, atau boss_key"))
+                },
+                required = listOf("action")
+            )
+        )
         return arr
     }
 

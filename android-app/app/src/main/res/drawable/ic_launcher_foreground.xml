@@ -4,22 +4,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Hard zero-blur offset block shadow -->
+    <!-- Minimal monochrome Xiaozhi droplet mascot -->
     <path
-        android:fillColor="#111111"
-        android:pathData="M29,29 L85,29 L85,85 L29,85 Z" />
-    <!-- Acid yellow Neo-Brutalist block with thick black border -->
+        android:fillColor="#111113"
+        android:pathData="M54,20 C64,31 80,47 78,66 C76,82 65,86 54,86 C43,86 32,82 30,66 C28,47 44,31 54,20 Z" />
+    <!-- Left white capsule eye -->
     <path
-        android:fillColor="#FFD23F"
-        android:pathData="M23,23 L79,23 L79,79 L23,79 Z"
-        android:strokeWidth="4"
-        android:strokeColor="#111111" />
-    <!-- Bold geometric P -->
+        android:fillColor="#FFFFFF"
+        android:pathData="M45,54 C47.2,54 49,55.8 49,58 L49,66 C49,68.2 47.2,70 45,70 C42.8,70 41,68.2 41,66 L41,58 C41,55.8 42.8,54 45,54 Z" />
+    <!-- Right white capsule eye -->
     <path
-        android:fillColor="#111111"
-        android:pathData="M31,36 L47,36 C52.5,36 56,39.5 56,45 C56,50.5 52.5,54 47,54 L38,54 L38,67 L31,67 Z M38,42 L38,48 L46,48 C48.2,48 49.5,46.8 49.5,45 C49.5,43.2 48.2,42 46,42 Z" />
-    <!-- Bold geometric C -->
-    <path
-        android:fillColor="#111111"
-        android:pathData="M71,44 L64.5,44 C63.8,42.2 62.2,41 60,41 C56.8,41 55,43.6 55,47.5 L55,55.5 C55,59.4 56.8,62 60,62 C62.2,62 63.8,60.8 64.5,59 L71,59 C70,64.2 65.8,67.5 60,67.5 C52.8,67.5 48.5,62.6 48.5,55.5 L48.5,47.5 C48.5,40.4 52.8,35.5 60,35.5 C65.8,35.5 70,38.8 71,44 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M63,54 C65.2,54 67,55.8 67,58 L67,66 C67,68.2 65.2,70 63,70 C60.8,70 59,68.2 59,66 L59,58 C59,55.8 60.8,54 63,54 Z" />
 </vector>

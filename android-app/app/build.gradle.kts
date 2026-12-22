@@ -12,8 +12,8 @@ android {
         applicationId = "com.gunturaa.pocketcare"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -21,11 +21,27 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("POCKETCARE_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("POCKETCARE_KEYSTORE_PASS") ?: "pocketcare123"
+                keyAlias = System.getenv("POCKETCARE_KEY_ALIAS") ?: "pocketcare"
+                keyPassword = System.getenv("POCKETCARE_KEY_PASS") ?: "pocketcare123"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // R8 shrinking keeps the APK minimal for 3GB/32GB devices.
+            // R8 shrinking keeps the signed APK around ~1.6 MB for 3GB/32GB devices.
             isMinifyEnabled = true
             isShrinkResources = true
+            val ksPath = System.getenv("POCKETCARE_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

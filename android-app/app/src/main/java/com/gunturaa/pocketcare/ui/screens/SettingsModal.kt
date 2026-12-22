@@ -2,7 +2,6 @@ package com.gunturaa.pocketcare.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +37,6 @@ import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
 import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StatusTag
-import com.gunturaa.pocketcare.ui.components.brutalShadow
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
 @Composable
@@ -72,209 +70,169 @@ fun SettingsModal(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
-                .padding(end = 5.dp, bottom = 5.dp)
-                .brutalShadow(color = colors.shadow, offsetX = 5.dp, offsetY = 5.dp, cornerRadius = 4.dp)
+                .padding(16.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.border)
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(4.dp),
-                color = colors.surface,
-                border = BorderStroke(2.5.dp, colors.border)
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "CLOUD, XIAOZHI & LINUX",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Black,
-                            color = colors.textPrimary
-                        )
-                        TextButton(onClick = onDismiss) {
-                            Text("TUTUP", color = colors.textPrimary, fontWeight = FontWeight.Black)
-                        }
-                    }
-
-                    HorizontalDivider(color = colors.border, thickness = 2.dp)
-
                     Text(
-                        text = "1. XIAOZHI AI SERVER (ASLI, TANPA ESP32)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = colors.accentText
+                        text = "Pengaturan",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.textPrimary
                     )
-                    Text(
-                        text = "Virtual Device ID (MAC): ${state.xiaozhiConfig.deviceId}",
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary
-                    )
-                    OutlinedTextField(
-                        value = xiaozhiOtaUrl,
-                        onValueChange = { xiaozhiOtaUrl = it },
-                        label = { Text("Xiaozhi OTA URL (resmi atau self-host)") },
-                        placeholder = { Text("https://api.tenclass.net/xiaozhi/ota/") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        SecondaryActionButton(
-                            text = "SIMPAN URL",
-                            onClick = { onSaveXiaozhiOtaUrl(xiaozhiOtaUrl) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PrimaryActionButton(
-                            text = "CEK OTA / SAMBUNG",
-                            onClick = {
-                                onSaveXiaozhiOtaUrl(xiaozhiOtaUrl)
-                                onDismiss()
-                                onConnectXiaozhi()
-                            },
-                            modifier = Modifier.weight(1.2f)
-                        )
+                    TextButton(onClick = onDismiss) {
+                        Text("Tutup", color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
                     }
-
-                    Spacer(Modifier.height(2.dp))
-                    HorizontalDivider(color = colors.border, thickness = 2.dp)
-                    Spacer(Modifier.height(2.dp))
-
-                    Text(
-                        text = "2. GOOGLE APPS SCRIPT CLOUD",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = colors.accentText
-                    )
-                    OutlinedTextField(
-                        value = gasUrl,
-                        onValueChange = { gasUrl = it },
-                        label = { Text("Web App URL (script.google.com)") },
-                        placeholder = { Text("https://script.google.com/macros/s/.../exec") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = apiToken,
-                        onValueChange = { apiToken = it },
-                        label = { Text("API Token") },
-                        placeholder = { Text("Tempel token dari Execution Log") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = deviceName,
-                        onValueChange = { deviceName = it },
-                        label = { Text("Nama Perangkat") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (state.cloudTestMessage != null) {
-                        Text(
-                            text = state.cloudTestMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (state.cloudTestOk == true) colors.success else colors.danger
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        SecondaryActionButton(
-                            text = if (state.isTestingCloud) "MENGUJI..." else "TES CLOUD",
-                            onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
-                            enabled = !state.isTestingCloud,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PrimaryActionButton(
-                            text = "SIMPAN",
-                            onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(Modifier.height(2.dp))
-                    HorizontalDivider(color = colors.border, thickness = 2.dp)
-                    Spacer(Modifier.height(2.dp))
-
-                    Text(
-                        text = "3. KONTROL LAPTOP LINUX MINT",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = colors.accentText
-                    )
-                    OutlinedTextField(
-                        value = linuxUrl,
-                        onValueChange = { linuxUrl = it },
-                        label = { Text("Linux Agent URL") },
-                        placeholder = { Text("http://192.168.1.10:8787") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = linuxToken,
-                        onValueChange = { linuxToken = it },
-                        label = { Text("Linux Token (dari start-agent.sh)") },
-                        placeholder = { Text("Tempel token 32 karakter") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (state.linuxTestMessage != null) {
-                        Text(
-                            text = state.linuxTestMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (state.linuxTestOk == true) colors.success else colors.danger
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        SecondaryActionButton(
-                            text = if (state.isTestingLinux) "MENGUJI..." else "TES LAPTOP",
-                            onClick = { onTestLinuxConnection(LinuxAgentConfig(linuxUrl, linuxToken)) },
-                            enabled = !state.isTestingLinux,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PrimaryActionButton(
-                            text = "SIMPAN",
-                            onClick = { onSaveLinuxConfig(LinuxAgentConfig(linuxUrl, linuxToken)) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Spacer(Modifier.height(2.dp))
-                    HorizontalDivider(color = colors.border, thickness = 2.dp)
-                    Spacer(Modifier.height(2.dp))
-
-                    Text(
-                        text = "4. CHECKLIST IZIN ANDROID",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = colors.accentText
-                    )
-                    PermissionRow("Mikrofon (Streaming Suara Xiaozhi)", state.permissions.recordAudio, onRequestRecordAudio)
-                    PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
-                    PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
-                    PermissionRow("Akses Notifikasi (Finance & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
-                    PermissionRow("Aksesibilitas (Auto-Hibernate)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
-                    PermissionRow("Tampilkan Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
                 }
+
+                HorizontalDivider(color = colors.border)
+
+                Text("Xiaozhi AI (Tanpa ESP32)", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Text(
+                    text = "Device ID: ${state.xiaozhiConfig.deviceId}",
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+                OutlinedTextField(
+                    value = xiaozhiOtaUrl,
+                    onValueChange = { xiaozhiOtaUrl = it },
+                    label = { Text("Xiaozhi OTA URL") },
+                    placeholder = { Text("https://api.tenclass.net/xiaozhi/ota/") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(
+                        text = "Simpan URL",
+                        onClick = { onSaveXiaozhiOtaUrl(xiaozhiOtaUrl) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    PrimaryActionButton(
+                        text = "Cek & Sambung",
+                        onClick = {
+                            onSaveXiaozhiOtaUrl(xiaozhiOtaUrl)
+                            onDismiss()
+                            onConnectXiaozhi()
+                        },
+                        modifier = Modifier.weight(1.2f)
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(2.dp))
+
+                Text("Google Apps Script Cloud", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                OutlinedTextField(
+                    value = gasUrl,
+                    onValueChange = { gasUrl = it },
+                    label = { Text("Web App URL") },
+                    placeholder = { Text("https://script.google.com/macros/s/.../exec") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = apiToken,
+                    onValueChange = { apiToken = it },
+                    label = { Text("API Token") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = deviceName,
+                    onValueChange = { deviceName = it },
+                    label = { Text("Nama Perangkat") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (state.cloudTestMessage != null) {
+                    Text(
+                        text = state.cloudTestMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.cloudTestOk == true) colors.success else colors.danger
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(
+                        text = if (state.isTestingCloud) "Menguji..." else "Tes Cloud",
+                        onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) },
+                        enabled = !state.isTestingCloud,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PrimaryActionButton(
+                        text = "Simpan",
+                        onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(2.dp))
+
+                Text("Kontrol Laptop Linux Mint", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                OutlinedTextField(
+                    value = linuxUrl,
+                    onValueChange = { linuxUrl = it },
+                    label = { Text("Linux Agent URL") },
+                    placeholder = { Text("http://192.168.240.1:8787") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = linuxToken,
+                    onValueChange = { linuxToken = it },
+                    label = { Text("Linux Token") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (state.linuxTestMessage != null) {
+                    Text(
+                        text = state.linuxTestMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.linuxTestOk == true) colors.success else colors.danger
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryActionButton(
+                        text = if (state.isTestingLinux) "Menguji..." else "Tes Laptop",
+                        onClick = { onTestLinuxConnection(LinuxAgentConfig(linuxUrl, linuxToken)) },
+                        enabled = !state.isTestingLinux,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PrimaryActionButton(
+                        text = "Simpan",
+                        onClick = { onSaveLinuxConfig(LinuxAgentConfig(linuxUrl, linuxToken)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(2.dp))
+
+                Text("Izin Sistem Android", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                PermissionRow("Mikrofon (Xiaozhi Suara)", state.permissions.recordAudio, onRequestRecordAudio)
+                PermissionRow("Akses Penyimpanan (Cleaner & Offload)", state.permissions.storageAccess, onOpenStoragePermission)
+                PermissionRow("Akses Penggunaan (RAM Guard)", state.permissions.usageStatsAccess, onOpenUsageAccess)
+                PermissionRow("Akses Notifikasi (Finance & Phishing)", state.permissions.notificationListener, onOpenNotificationAccess)
+                PermissionRow("Aksesibilitas (Auto-Hibernate)", state.permissions.accessibilityHibernate, onOpenAccessibilitySettings)
+                PermissionRow("Notifikasi Peringatan", state.permissions.postNotifications, onRequestPostNotification)
             }
         }
     }
@@ -288,15 +246,13 @@ private fun PermissionRow(label: String, granted: Boolean, onOpen: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
-        }
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         if (granted) {
             StatusTag(label = "Aktif", kind = StampKind.SUCCESS)
         } else {
             TextButton(onClick = onOpen) {
-                Text("AKTIFKAN", color = colors.accentText, fontWeight = FontWeight.Black)
+                Text("Aktifkan", color = colors.textPrimary, fontWeight = FontWeight.Bold)
             }
         }
     }

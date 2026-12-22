@@ -1,43 +1,35 @@
-# PocketCare Design Direction (v1.1 Neo-Brutalism)
+# PocketCare Design Direction (v1.4 Monochrome Editorial + Xiaozhi Mascot)
 
 ## Identity
-- **Product**: PocketCare (Personal Automation & 3GB/32GB Storage/RAM Companion)
-- **Visual Language**: Neo-Brutalism (stark Warm Cream paper default `#FAF6ED`, pitch-black `2dp` structural borders, hard `4dp` zero-blur offset block shadows, crisp `4dp` corners, Acid Yellow `#FFD23F` primary accent, plus a full Dark Neo-Brutalism toggle).
-- **Logo / Icon**: Neo-Brutalist `PC` monogram block in Acid Yellow `#FFD23F` with thick `#111111` border and hard offset shadow (`ic_launcher_foreground.xml`).
-- **Dials**: `ENERGY 3 / RHYTHM 3 / MOTION 1`
-  - `ENERGY 3`: Unapologetic Neo-Brutalist contrast with chunky ink borders, hard offset shadows, and bold yellow action blocks.
-  - `RHYTHM 3`: Distinct block compositions across every screen (yellow-accented hero telemetry panel on Home, segmented storage categories + sticky action bar on Storage, chunky RAM block gauge + app cards on RAM, bold toggle rows + receipt-style transaction cards on Auto).
-  - `MOTION 1`: Snappy gauge bar updates only, zero continuous loops or heavy blur effects, keeping 3GB RAM devices responsive.
+- **Product**: PocketCare (Personal Automation, 3GB/32GB Companion, Native Xiaozhi AI, & Linux Mint Remote)
+- **Visual Language**: High-Contrast Monochrome Editorial (inspired by user-supplied reference: crisp Warm Gallery White `#FAF9F6` default + OLED Pitch Black `#09090B` dark mode toggle, bold tight-tracked grotesque headlines, stark inverted contrast hero cards, soft stone containers, and an animated geometric Xiaozhi droplet mascot with expressive capsule eyes).
+- **Mascot / Icon**: Geometric ink-droplet character with two expressive capsule eyes (`XiaozhiMascot.kt` and `ic_launcher_foreground.xml`) reacting live to Xiaozhi connection states (`IDLE`, `LISTENING`, `SPEAKING`, `THINKING`, `SLEEPY`) and Xiaozhi server emotions (`happy`, `sad`, `angry`, `surprised`, `wink`).
+- **Dials**: `ENERGY 2 / RHYTHM 3 / MOTION 2`
+  - `ENERGY 2`: Confident editorial monochrome restraint punctuated by stark black/white inverted cards and the living mascot.
+  - `RHYTHM 3`: Varied compositions per screen (mascot greeting + inverted contrast telemetry card on Home, filterable storage breakdown on Storage, live RAM block + app list on RAM, laptop remote deck + finance log on Auto, centerpiece interactive animated Xiaozhi mascot + speech bubbles on Suara).
+  - `MOTION 2`: Purposeful mascot animations (organic blink, listening sound rings, speaking bounce, emotional eye morphs) and smooth gauge fills, built purely with Compose Canvas so RAM overhead stays tiny on 3GB/32GB devices.
 
-## Color Palette (2 Core Neutrals + 1 Primary Accent + Semantic Stamps)
-### Light Neo-Brutalism (Default)
-- **Background**: `#FAF6ED` (Warm Paper Cream)
-- **Surface**: `#FFFFFF` (Stark White block)
-- **Surface Variant**: `#EFE7D3` (Warm Kraft inset)
-- **Border & Hard Shadow**: `#111111` (Pitch Ink)
-- **Primary Text**: `#111111` (Contrast 17.4:1 on `#FAF6ED`)
-- **Secondary Text**: `#3F3D38` (Contrast 10.6:1 on `#FFFFFF`)
-- **Primary Accent (Acid Yellow)**: `#FFD23F` (Text on accent `#111111`, contrast 13.5:1)
-- **Accent Text (Cobalt Ink)**: `#1446A0` (Contrast 8.7:1 on `#FFFFFF`)
-- **Semantic Stamps (Black ink `#111111` on solid fill with `1.5dp` ink border)**:
-  - Success fill `#7BF1A8` (14.2:1) / text `#0E5A2F` (8.3:1)
-  - Warning fill `#FFD23F` (13.5:1) / text `#7A4B00` (7.2:1)
-  - Danger fill `#FF6B6B` (6.9:1) / text `#B01E26` (6.4:1)
+## Color Palette (Monochrome Core + Minimal Semantic Accents)
+### Light Mode (Warm Gallery White, Default)
+- **Background**: `#FAF9F6`
+- **Card Surface**: `#FFFFFF` (border `#E4E2DC`)
+- **Soft Stone Variant**: `#F0EFEA`
+- **Inverted Hero Card**: `#111113` with `#FAF9F6` text
+- **Primary Text**: `#111113` (18.1:1) | **Secondary Text**: `#5E5E66` (6.3:1)
+- **Primary CTA**: `#111113` fill with `#FFFFFF` text
+- **Semantic Tags**: Success `#166534` on `#DCFCE7` | Warning `#92400E` on `#FEF3C7` | Danger `#B91C1C` on `#FEE2E2`
 
-### Dark Neo-Brutalism (Toggleable)
-- **Background**: `#141417` (Deep Matte Ink)
-- **Surface**: `#1F1F24` (Elevated Charcoal Block)
-- **Surface Variant**: `#2B2B32` (Inset Dark Block)
-- **Border**: `#F5F2EB` (Stark Chalk Ink `2dp`)
-- **Hard Shadow**: `#000000` (Deep solid offset block; hero uses `#FFD23F` accent offset)
-- **Primary Text**: `#F5F2EB` (Contrast > 15:1)
-- **Secondary Text**: `#C4C0B6` (Contrast > 9:1)
-- **Primary Accent**: `#FFD23F` (Text on accent `#111111`, contrast 13.5:1; accent text on dark `#FFD23F`, contrast 11.7:1)
-- **Semantic Text on Dark**: Success `#7BF1A8`, Warning `#FFD23F`, Danger `#FF7A7A`
+### Dark Mode (Pure OLED Black, Toggleable)
+- **Background**: `#09090B`
+- **Card Surface**: `#161619` (border `#2C2C33`)
+- **Elevated Variant**: `#232328`
+- **Inverted Hero Card**: `#F5F4F0` with `#111113` text
+- **Primary Text**: `#F5F4F0` (18.2:1) | **Secondary Text**: `#A1A1AA` (7.3:1)
+- **Primary CTA**: `#F5F4F0` fill with `#111113` text
+- **Semantic Tags**: Success `#4ADE80` on `#132F20` | Warning `#FBBF24` on `#33260D` | Danger `#F87171` on `#351618`
 
 ## Design Decisions (R-31 One-Line Reasons)
-- **Why Neo-Brutalism with zero blur shadows**: Delivers unmistakable bold visual character requested by the user while using zero GPU blur passes on 3GB/32GB hardware.
-- **Why Light Cream default + Dark toggle**: Neo-Brutalism reads sharpest on warm paper with black ink borders, while keeping a full high-contrast Dark toggle for night use.
-- **Why solid-fill semantic stamps with `#111111` text**: Matches Neo-Brutalist print aesthetics and guarantees > 6.9:1 WCAG AA contrast in both Light and Dark modes.
-- **Why `4.dp` corners and `2.dp` borders**: Replaces generic soft rounded cards with structured, poster-like geometry.
-- **Why tabular monospace for numbers only**: Aligns live MB/GB and Rupiah telemetry figures cleanly inside chunky gauge cards.
+- **Why Monochrome Editorial + Inverted Hero Cards**: Matches the user's supplied visual reference directly while maximizing legibility in both Light and OLED Dark modes.
+- **Why Canvas-drawn Animated Xiaozhi Mascot**: Delivers crisp, expressive, emotion-driven character animation requested by the user with zero PNG/Lottie asset bloat.
+- **Why radius hierarchy (`24.dp` primary pill CTA, `22.dp` cards, `14.dp` secondary controls, `8.dp` tags)**: Separates primary actions from structural containers cleanly (R-11).
+- **Why monospace strictly for live telemetry & 6-digit codes**: Keeps changing MB/GB and Rupiah values aligned while headlines remain editorial grotesque sans-serif.

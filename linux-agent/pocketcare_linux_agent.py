@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-PocketCare Linux Mint Agent
-Lightweight HTTP JSON bridge (stdlib-only) allowing PocketCare Voice (Android)
-to control media, volume, apps, screen lock, and query live laptop telemetry.
-Uses a strict action allowlist and bearer/header token authentication.
+PocketCare Linux Mint Agent v1.4
+Lightweight HTTP JSON bridge (stdlib-only + tkinter clipboard fallback) allowing
+PocketCare (Android + Xiaozhi MCP) to control media, volume, apps, screen lock,
+clipboard sync, file receive, desktop screenshots, presentation slides, and boss key.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import base64
 import json
 import os
 import secrets
@@ -19,7 +20,10 @@ from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config" / "pocketcare-agent"
 CONFIG_FILE = CONFIG_DIR / "config.json"
+DOWNLOAD_DIR = Path.home() / "Downloads" / "PocketCare"
+SCREENSHOT_DIR = Path.home() / "Pictures" / "PocketCare"
 DEFAULT_PORT = 8787
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 ALLOWED_APPS = {
     "spotify": ["spotify"],
@@ -61,7 +65,7 @@ def get_lan_ip() -> str:
         return "127.0.0.1"
 
 
-def run_cmd(cmd: list[str], timeout: int = 5) -> tuple[bool, str]:
+def run_cmd(cmd: list[str], timeout: int = 8) -> tuple[bool, str]:
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         out = (res.stdout or res.stderr or "").strip()
@@ -89,11 +93,10 @@ def list_mpris_players() -> list[str]:
 def control_media(command: str) -> tuple[bool, str]:
     if shutil.which("playerctl"):
         mapping = {"play_pause": "play-pause", "next": "next", "prev": "previous"}
-        ok, out = run_cmd(["playerctl", mapping[command]])
+        ok, _ = run_cmd(["playerctl", mapping[command]])
         if ok:
-            return True, f"Perintah media {command} dijalankan via playerctl."
+            return True, f"Perintah media {command} dijalankan."
 
-    # Fallback to native MPRIS2 over gdbus (built into Linux Mint)
     players = list_mpris_players()
     if not players:
         return False, "Tidak ada pemutar musik aktif (buka Spotify atau YouTube di Chrome dulu)."
@@ -112,7 +115,7 @@ def control_media(command: str) -> tuple[bool, str]:
     ])
     short_name = target.replace("org.mpris.MediaPlayer2.", "")
     if ok:
-        return True, f"Media {command} berhasil dikirim ke {short_name}."
+        return True, f"Media {command} dikirim ke {short_name}."
     return False, f"Gagal mengontrol {short_name}: {out}"
 
 
@@ -120,15 +123,19 @@ def set_volume(percent: int) -> tuple[bool, str]:
     clamped = max(0, min(100, int(percent)))
     if shutil.which("pactl"):
         ok, out = run_cmd(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{clamped}%"])
-        if ok:
-            return True, f"Volume laptop diatur ke {clamped}%."
-        return False, out
+        return (True, f"Volume laptop diatur ke {clamped}%.") if ok else (False, out)
     if shutil.which("amixer"):
         ok, out = run_cmd(["amixer", "-D", "pulse", "sset", "Master", f"{clamped}%"])
-        if ok:
-            return True, f"Volume laptop diatur ke {clamped}%."
-        return False, out
+        return (True, f"Volume laptop diatur ke {clamped}%.") if ok else (False, out)
     return False, "Tool pactl/amixer tidak tersedia."
+
+
+def set_mute(mute: bool) -> tuple[bool, str]:
+    if shutil.which("pactl"):
+        val = "1" if mute else "0"
+        ok, out = run_cmd(["pactl", "set-sink-mute", "@DEFAULT_SINK@", val])
+        return (True, "Audio laptop dimatikan (mute).") if ok else (False, out)
+    return False, "Tool pactl tidak tersedia."
 
 
 def toggle_mute() -> tuple[bool, str]:
@@ -168,11 +175,17 @@ def open_allowed_app(app_key: str) -> tuple[bool, str]:
 
 def lock_screen() -> tuple[bool, str]:
     if shutil.which("cinnamon-screensaver-command"):
-        ok, out = run_cmd(["cinnamon-screensaver-command", "-l"])
+        ok, _ = run_cmd(["cinnamon-screensaver-command", "-l"])
         if ok:
             return True, "Layar Linux Mint dikunci."
     ok, out = run_cmd(["loginctl", "lock-session"])
     return (True, "Layar laptop dikunci.") if ok else (False, out)
+
+
+def boss_key() -> tuple[bool, str]:
+    set_mute(True)
+    ok, msg = lock_screen()
+    return ok, "Boss Key aktif: audio dimute dan layar laptop dikunci." if ok else msg
 
 
 def suspend_laptop() -> tuple[bool, str]:
@@ -181,6 +194,99 @@ def suspend_laptop() -> tuple[bool, str]:
         return True, "Laptop masuk mode tidur (suspend)."
     except Exception as exc:
         return False, str(exc)
+
+
+def clipboard_get() -> tuple[bool, str, str]:
+    if shutil.which("xclip"):
+        ok, out = run_cmd(["xclip", "-o", "-selection", "clipboard"])
+        if ok:
+            return True, "Clipboard laptop berhasil dibaca.", out
+    if shutil.which("xsel"):
+        ok, out = run_cmd(["xsel", "--clipboard", "--output"])
+        if ok:
+            return True, "Clipboard laptop berhasil dibaca.", out
+    # Native Python tkinter fallback (available on Linux Mint without extra packages)
+    try:
+        code = "import tkinter as tk; r=tk.Tk(); r.withdraw(); print(r.clipboard_get()); r.destroy()"
+        ok, out = run_cmd(["python3", "-c", code], timeout=5)
+        if ok:
+            return True, "Clipboard laptop berhasil dibaca.", out
+        return False, "Clipboard laptop kosong.", ""
+    except Exception as exc:
+        return False, f"Gagal membaca clipboard: {exc}", ""
+
+
+def clipboard_set(text: str) -> tuple[bool, str]:
+    if not text:
+        return False, "Teks clipboard kosong."
+    if shutil.which("xclip"):
+        try:
+            subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode("utf-8"), check=True, timeout=5)
+            return True, f"Teks ({len(text)} karakter) disalin ke clipboard laptop."
+        except Exception:
+            pass
+    if shutil.which("xsel"):
+        try:
+            subprocess.run(["xsel", "--clipboard", "--input"], input=text.encode("utf-8"), check=True, timeout=5)
+            return True, f"Teks ({len(text)} karakter) disalin ke clipboard laptop."
+        except Exception:
+            pass
+    # Keep a short-lived tkinter owner or advise xclip for persistent X11 selection.
+    try:
+        encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        script = (
+            "import base64, tkinter as tk, time; "
+            "r=tk.Tk(); r.withdraw(); r.clipboard_clear(); "
+            f"r.clipboard_append(base64.b64decode('{encoded}').decode('utf-8')); r.update(); time.sleep(15); r.destroy()"
+        )
+        subprocess.Popen(["python3", "-c", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True, f"Teks ({len(text)} karakter) dikirim ke clipboard laptop (siap Ctrl+V)."
+    except Exception as exc:
+        return False, f"Gagal menulis clipboard: {exc}"
+
+
+def take_screenshot() -> tuple[bool, str, str]:
+    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    out_file = SCREENSHOT_DIR / f"screenshot_{ts}.png"
+
+    if shutil.which("gnome-screenshot"):
+        ok, out = run_cmd(["gnome-screenshot", "-f", str(out_file)], timeout=10)
+    elif shutil.which("scrot"):
+        ok, out = run_cmd(["scrot", str(out_file)], timeout=10)
+    else:
+        return False, "Tool gnome-screenshot/scrot tidak ditemukan.", ""
+
+    if not ok or not out_file.exists():
+        return False, f"Gagal mengambil screenshot: {out}", ""
+    size_kb = out_file.stat().st_size // 1024
+    return True, f"Screenshot tersimpan di ~/Pictures/PocketCare/{out_file.name} ({size_kb} KB).", str(out_file)
+
+
+def send_slide_key(direction: str) -> tuple[bool, str]:
+    key = "Right" if direction == "next" else "Left"
+    if shutil.which("xdotool"):
+        ok, out = run_cmd(["xdotool", "key", key])
+        return (True, f"Slide {direction} dikirim.") if ok else (False, out)
+    return False, "Pasang xdotool dulu (sudo apt install xdotool) untuk remote slide presentasi."
+
+
+def receive_file(file_name: str, b64_data: str) -> tuple[bool, str, str]:
+    if not b64_data:
+        return False, "Data file kosong.", ""
+    safe_name = "".join(c if c.isalnum() or c in "._-" else "_" for c in (file_name or f"file_{int(time.time())}"))[:100]
+    try:
+        raw = base64.b64decode(b64_data)
+    except Exception as exc:
+        return False, f"Base64 tidak valid: {exc}", ""
+    if len(raw) > MAX_UPLOAD_BYTES:
+        return False, "Ukuran file melebihi batas 20 MB.", ""
+
+    DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    target = DOWNLOAD_DIR / safe_name
+    target.write_bytes(raw)
+    size_kb = max(1, len(raw) // 1024)
+    return True, f"File '{safe_name}' ({size_kb} KB) diterima di ~/Downloads/PocketCare/.", str(target)
 
 
 def read_system_status() -> dict:
@@ -245,7 +351,7 @@ def make_handler(expected_token: str):
             token = (qs.get("token") or [""])[0]
 
             if parsed.path == "/health":
-                self.send_json(200, {"ok": True, "service": "PocketCare Linux Agent"})
+                self.send_json(200, {"ok": True, "service": "PocketCare Linux Agent", "version": "1.4.0"})
                 return
 
             if not self.is_authed(token):
@@ -256,7 +362,7 @@ def make_handler(expected_token: str):
                 st = read_system_status()
                 self.send_json(200, {
                     "ok": True,
-                    "message": f"Tersambung ke laptop {st['hostname']} (RAM bebas {st['ramFreeMb']} MB)",
+                    "message": f"Tersambung ke laptop {st['hostname']} v1.4 (RAM bebas {st['ramFreeMb']} MB)",
                     "status": st,
                 })
                 return
@@ -266,7 +372,7 @@ def make_handler(expected_token: str):
         def do_POST(self):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 65536:
+                if length <= 0 or length > 28 * 1024 * 1024:
                     self.send_json(400, {"ok": False, "message": "Ukuran payload tidak valid."})
                     return
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -283,7 +389,7 @@ def make_handler(expected_token: str):
                 st = read_system_status()
                 self.send_json(200, {
                     "ok": True,
-                    "message": f"Tersambung ke {st['hostname']} (RAM bebas {st['ramFreeMb']} MB)",
+                    "message": f"Tersambung ke {st['hostname']} v1.4 (RAM bebas {st['ramFreeMb']} MB)",
                     "status": st,
                 })
             elif action == "system_status":
@@ -313,9 +419,27 @@ def make_handler(expected_token: str):
             elif action == "lock_screen":
                 ok, msg = lock_screen()
                 self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
+            elif action == "boss_key":
+                ok, msg = boss_key()
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
             elif action == "suspend":
                 ok, msg = suspend_laptop()
                 self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
+            elif action == "clipboard_get":
+                ok, msg, clip = clipboard_get()
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg, "clipboard": clip})
+            elif action == "clipboard_set":
+                ok, msg = clipboard_set(str(payload.get("text", "")))
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
+            elif action == "screenshot":
+                ok, msg, path = take_screenshot()
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg, "path": path})
+            elif action in ("slide_next", "slide_prev"):
+                ok, msg = send_slide_key("next" if action == "slide_next" else "prev")
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg})
+            elif action == "upload_file":
+                ok, msg, path = receive_file(str(payload.get("fileName", "")), str(payload.get("base64Data", "")))
+                self.send_json(200 if ok else 422, {"ok": ok, "message": msg, "path": path})
             else:
                 self.send_json(400, {"ok": False, "message": f"Aksi '{action}' tidak dikenal."})
 
@@ -329,11 +453,10 @@ def main():
     token = cfg["token"]
     lan_ip = get_lan_ip()
 
-    print("=== PocketCare Linux Mint Agent Aktif ===", flush=True)
+    print("=== PocketCare Linux Mint Agent v1.4 Aktif ===", flush=True)
     print(f"Linux Agent URL : http://{lan_ip}:{port}", flush=True)
+    print(f"Waydroid URL    : http://192.168.240.1:{port}", flush=True)
     print(f"Linux Token     : {token}", flush=True)
-    print(f"File Konfigurasi: {CONFIG_FILE}", flush=True)
-    print("Masukkan URL & Token di atas ke menu CLOUD > Kontrol Laptop Linux di APK PocketCare.", flush=True)
 
     server = ThreadingHTTPServer((host, port), make_handler(token))
     try:

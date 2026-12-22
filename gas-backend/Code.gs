@@ -1,13 +1,15 @@
 /**
- * PocketCare Cloud Backend (Google Apps Script)
+ * PocketCare Cloud Backend v1.4 (Google Apps Script)
  * Serverless webhook for Android companion app:
- * - Finance auto-capture logging (Google Sheets)
+ * - Finance auto-capture logging (Google Sheets) + Daily Budget Guard
+ * - Auto Dashboard sheet with live summary formulas + Monthly PDF export
  * - Cloud storage offload upload (Google Drive, organized by YYYY-MM)
- * - Phishing & security alert logging + Telegram notification
+ * - Phishing & security alert logging + 2-way Telegram Bot webhook
  * - Device telemetry & daily summary digest
  */
 
 const SHEETS = {
+  DASHBOARD: 'Dashboard',
   FINANCE: 'Finance',
   OFFLOAD: 'OffloadLog',
   SECURITY: 'SecurityAlerts',
@@ -18,13 +20,13 @@ const PROP_KEYS = {
   API_TOKEN: 'POCKETCARE_API_TOKEN',
   SPREADSHEET_ID: 'POCKETCARE_SPREADSHEET_ID',
   DRIVE_ROOT_ID: 'POCKETCARE_DRIVE_ROOT_ID',
+  DAILY_BUDGET_LIMIT: 'DAILY_BUDGET_LIMIT',
   TELEGRAM_BOT_TOKEN: 'TELEGRAM_BOT_TOKEN',
   TELEGRAM_CHAT_ID: 'TELEGRAM_CHAT_ID'
 };
 
 /**
- * Run this function ONCE from the Apps Script editor.
- * It initializes the Spreadsheet, Drive root folder, API token, and daily 21:00 trigger.
+ * Run this function ONCE from the Apps Script editor (or after updating Code.gs).
  */
 function setupProject() {
   const props = PropertiesService.getScriptProperties();
@@ -34,18 +36,24 @@ function setupProject() {
     token = Utilities.getUuid().replace(/-/g, '');
     props.setProperty(PROP_KEYS.API_TOKEN, token);
   }
+  if (!props.getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT)) {
+    props.setProperty(PROP_KEYS.DAILY_BUDGET_LIMIT, '50000');
+  }
 
   const ss = getOrCreateSpreadsheet_();
   ensureSheetHeaders_(ss);
+  refreshDashboard_(ss);
   const rootFolder = getOrCreateRootFolder_();
-  ensureDailyTrigger_();
+  ensureTriggers_();
 
   const summary = {
     status: 'READY',
+    version: '1.4.0',
     apiToken: token,
+    dailyBudgetLimit: Number(props.getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT)),
     spreadsheetUrl: ss.getUrl(),
     driveFolderUrl: rootFolder.getUrl(),
-    note: 'Optional: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Project Settings > Script Properties.'
+    note: 'Optional: set TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, DAILY_BUDGET_LIMIT in Script Properties.'
   };
   Logger.log(JSON.stringify(summary, null, 2));
   return summary;
@@ -56,7 +64,7 @@ function doGet(e) {
   const action = params.action || 'health';
 
   if (action === 'health') {
-    return jsonResponse_({ ok: true, service: 'PocketCare Cloud', version: '1.0.0' });
+    return jsonResponse_({ ok: true, service: 'PocketCare Cloud', version: '1.4.0' });
   }
 
   if (!isAuthorized_(params.token)) {
@@ -67,7 +75,7 @@ function doGet(e) {
     const ss = getOrCreateSpreadsheet_();
     return jsonResponse_({
       ok: true,
-      message: 'Connected to PocketCare Cloud',
+      message: 'Connected to PocketCare Cloud v1.4',
       spreadsheetName: ss.getName(),
       serverTime: formatIsoNow_()
     });
@@ -90,8 +98,13 @@ function doPost(e) {
     }
 
     const payload = JSON.parse(e.postData.contents);
-    const token = payload.token || (e.parameter && e.parameter.token) || '';
 
+    // Handle 2-way Telegram Bot webhook updates when configured.
+    if (payload.update_id && payload.message) {
+      return handleTelegramWebhook_(payload.message);
+    }
+
+    const token = payload.token || (e.parameter && e.parameter.token) || '';
     if (!isAuthorized_(token)) {
       return jsonResponse_({ ok: false, error: 'Unauthorized: invalid API token' });
     }
@@ -99,7 +112,9 @@ function doPost(e) {
     const action = payload.action;
     switch (action) {
       case 'ping':
-        return jsonResponse_({ ok: true, message: 'Connected', serverTime: formatIsoNow_() });
+        return jsonResponse_({ ok: true, message: 'Connected v1.4', serverTime: formatIsoNow_() });
+      case 'summary':
+        return jsonResponse_({ ok: true, data: computeDailySummaryData_(new Date()) });
       case 'finance':
         return handleFinance_(payload);
       case 'finance_batch':
@@ -110,6 +125,8 @@ function doPost(e) {
         return handleSecurityAlert_(payload);
       case 'telemetry':
         return handleTelemetry_(payload);
+      case 'export_pdf':
+        return handleExportMonthlyPdf_();
       default:
         return jsonResponse_({ ok: false, error: 'Unsupported action: ' + action });
     }
@@ -133,11 +150,13 @@ function handleFinance_(payload) {
   const rawNote = String(entry.rawNote || '').slice(0, 240);
 
   sheet.appendRow([rowId, timestamp, direction, amount, merchant, sourceApp, category, rawNote]);
+  const budgetWarning = checkBudgetGuard_();
 
   return jsonResponse_({
     ok: true,
     id: rowId,
-    recordedAt: timestamp
+    recordedAt: timestamp,
+    budgetWarning: budgetWarning
   });
 }
 
@@ -168,14 +187,28 @@ function handleFinanceBatch_(payload) {
     ]);
   }
 
-  // Batch write avoids Apps Script rate limits on large offline queues.
   sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  const budgetWarning = checkBudgetGuard_();
 
   return jsonResponse_({
     ok: true,
     syncedCount: rows.length,
-    syncedIds: syncedIds
+    syncedIds: syncedIds,
+    budgetWarning: budgetWarning
   });
+}
+
+function checkBudgetGuard_() {
+  const limit = Number(PropertiesService.getScriptProperties().getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT) || 0);
+  if (limit <= 0) return '';
+  const summary = computeDailySummaryData_(new Date());
+  if (summary.totalOut > limit) {
+    const msg = 'Budget Guard: Pengeluaran hari ini Rp ' + formatRupiah_(summary.totalOut) +
+      ' melebihi batas harian Rp ' + formatRupiah_(limit) + '.';
+    sendTelegramIfConfigured_(msg);
+    return msg;
+  }
+  return '';
 }
 
 function handleOffloadFile_(payload) {
@@ -188,8 +221,6 @@ function handleOffloadFile_(payload) {
   if (!base64Data) {
     return jsonResponse_({ ok: false, error: 'Missing base64Data' });
   }
-
-  // Apps Script POST payloads are capped around 50MB; reject oversized blobs early.
   if (base64Data.length > 20 * 1024 * 1024) {
     return jsonResponse_({ ok: false, error: 'File exceeds 15MB single-request offload limit' });
   }
@@ -262,10 +293,60 @@ function handleTelemetry_(payload) {
   return jsonResponse_({ ok: true });
 }
 
-/**
- * Triggered daily at 21:00 WIB to push a compact digest to Telegram (if configured).
- */
+function handleExportMonthlyPdf_() {
+  const ss = getOrCreateSpreadsheet_();
+  refreshDashboard_(ss);
+  const pdfFile = exportDashboardToPdf_(ss);
+  sendTelegramIfConfigured_('Laporan PDF Bulanan PocketCare siap: ' + pdfFile.getUrl());
+  return jsonResponse_({ ok: true, pdfUrl: pdfFile.getUrl(), fileId: pdfFile.getId() });
+}
+
+function handleTelegramWebhook_(message) {
+  const expectedChat = PropertiesService.getScriptProperties().getProperty(PROP_KEYS.TELEGRAM_CHAT_ID);
+  const chatId = String(message.chat && message.chat.id ? message.chat.id : '');
+  if (!expectedChat || chatId !== String(expectedChat)) {
+    return jsonResponse_({ ok: true });
+  }
+
+  const text = String(message.text || '').trim();
+  if (text.indexOf('/hariini') === 0 || text.indexOf('/saldo') === 0) {
+    const s = computeDailySummaryData_(new Date());
+    sendTelegramIfConfigured_(
+      'Ringkasan Hari Ini (' + s.date + ')\n' +
+      'Keluar: Rp ' + formatRupiah_(s.totalOut) + '\n' +
+      'Masuk: Rp ' + formatRupiah_(s.totalIn) + '\n' +
+      'Transaksi: ' + s.txCount + '\n' +
+      'Offload Drive: ' + s.offloadMb + ' MB'
+    );
+  } else if (text.indexOf('/keluar ') === 0) {
+    const parts = text.slice(8).trim().split(/\s+/);
+    const amt = Number(parts[0].replace(/[^0-9]/g, ''));
+    const desc = parts.slice(1).join(' ') || 'Telegram';
+    if (amt > 0) {
+      handleFinance_({ direction: 'OUT', amount: amt, merchant: desc, sourceApp: 'Telegram', category: 'Telegram' });
+      sendTelegramIfConfigured_('Tercatat pengeluaran Rp ' + formatRupiah_(amt) + ' (' + desc + ').');
+    }
+  } else if (text.indexOf('/status') === 0) {
+    const ss = getOrCreateSpreadsheet_();
+    const tSheet = ss.getSheetByName(SHEETS.TELEMETRY);
+    const last = tSheet.getLastRow();
+    if (last > 1) {
+      const row = tSheet.getRange(last, 1, 1, 7).getValues()[0];
+      sendTelegramIfConfigured_(
+        'Status Terakhir ' + row[1] + ' (' + row[0] + ')\n' +
+        'RAM bebas: ' + row[2] + ' / ' + row[3] + ' MB\n' +
+        'Storage bebas: ' + row[4] + ' / ' + row[5] + ' MB'
+      );
+    } else {
+      sendTelegramIfConfigured_('Belum ada data telemetri perangkat.');
+    }
+  }
+  return jsonResponse_({ ok: true });
+}
+
 function runDailySummary() {
+  const ss = getOrCreateSpreadsheet_();
+  refreshDashboard_(ss);
   const summary = computeDailySummaryData_(new Date());
   const text = [
     'PocketCare Ringkasan Harian (' + summary.date + ')',
@@ -278,6 +359,47 @@ function runDailySummary() {
 
   sendTelegramIfConfigured_(text);
   Logger.log(text);
+}
+
+function runMonthlyPdfReport() {
+  handleExportMonthlyPdf_();
+}
+
+function refreshDashboard_(ss) {
+  let dash = ss.getSheetByName(SHEETS.DASHBOARD);
+  if (!dash) {
+    dash = ss.insertSheet(SHEETS.DASHBOARD, 0);
+  }
+  const limit = Number(PropertiesService.getScriptProperties().getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT) || 50000);
+  dash.clearContents();
+  const rows = [
+    ['PocketCare Cloud Dashboard', 'Diperbarui: ' + formatIsoNow_()],
+    ['Metrik', 'Nilai'],
+    ['Total Pengeluaran (Rp)', '=SUMIF(Finance!C2:C,"OUT",Finance!D2:D)'],
+    ['Total Pemasukan (Rp)', '=SUMIF(Finance!C2:C,"IN",Finance!D2:D)'],
+    ['Selisih Bersih (Rp)', '=B4-B3'],
+    ['Total Jumlah Transaksi', '=COUNTA(Finance!A2:A)'],
+    ['Batas Budget Harian (Rp)', limit],
+    ['Total File Offload ke Drive', '=COUNTA(OffloadLog!A2:A)'],
+    ['Total Ruang Dihemat ke Drive (MB)', '=ROUND(SUM(OffloadLog!D2:D)/1048576,2)'],
+    ['Total Alert Keamanan', '=COUNTA(SecurityAlerts!A2:A)']
+  ];
+  dash.getRange(1, 1, rows.length, 2).setValues(rows);
+  dash.setColumnWidth(1, 280);
+  dash.setColumnWidth(2, 220);
+}
+
+function exportDashboardToPdf_(ss) {
+  const dash = ss.getSheetByName(SHEETS.DASHBOARD);
+  const url = 'https://docs.google.com/spreadsheets/d/' + ss.getId() +
+    '/export?format=pdf&gid=' + dash.getSheetId() + '&portrait=true&fitw=true&gridlines=false';
+  const res = UrlFetchApp.fetch(url, {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }
+  });
+  const monthLabel = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM');
+  const blob = res.getBlob().setName('PocketCare_Report_' + monthLabel + '.pdf');
+  const folder = getOrCreateMonthlyFolder_('Reports');
+  return folder.createFile(blob);
 }
 
 function computeDailySummaryData_(dateObj) {
@@ -321,11 +443,13 @@ function computeDailySummaryData_(dateObj) {
     }
   }
 
+  const limit = Number(PropertiesService.getScriptProperties().getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT) || 50000);
   return {
     date: targetDate,
     totalOut: totalOut,
     totalIn: totalIn,
     txCount: txCount,
+    dailyBudgetLimit: limit,
     offloadCount: offloadCount,
     offloadMb: Math.round((offloadBytes / (1024 * 1024)) * 10) / 10,
     securityCount: securityCount
@@ -345,7 +469,7 @@ function getOrCreateSpreadsheet_() {
     try {
       return SpreadsheetApp.openById(existingId);
     } catch (e) {
-      // Recreate below if the original file was deleted from Drive.
+      // Recreate below if removed.
     }
   }
   const ss = SpreadsheetApp.create('PocketCare Cloud Database');
@@ -404,17 +528,15 @@ function getOrCreateMonthlyFolder_(category) {
   return root.createFolder(folderName);
 }
 
-function ensureDailyTrigger_() {
+function ensureTriggers_() {
   const triggers = ScriptApp.getProjectTriggers();
-  const exists = triggers.some(function (t) {
-    return t.getHandlerFunction() === 'runDailySummary';
-  });
-  if (!exists) {
-    ScriptApp.newTrigger('runDailySummary')
-      .timeBased()
-      .atHour(21)
-      .everyDays(1)
-      .create();
+  const hasDaily = triggers.some(function (t) { return t.getHandlerFunction() === 'runDailySummary'; });
+  if (!hasDaily) {
+    ScriptApp.newTrigger('runDailySummary').timeBased().atHour(21).everyDays(1).create();
+  }
+  const hasMonthly = triggers.some(function (t) { return t.getHandlerFunction() === 'runMonthlyPdfReport'; });
+  if (!hasMonthly) {
+    ScriptApp.newTrigger('runMonthlyPdfReport').timeBased().onMonthDay(1).atHour(8).create();
   }
 }
 
