@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <!-- Storage cleaner & cloud offload access (Android 8-10 legacy + Android 11+ All Files) -->
@@ -47,6 +50,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Background Xiaozhi direct voice chat service triggered from Home Screen Widget -->
+        <service
+            android:name=".service.XiaozhiVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
+
         <!-- Auto-Finance & Phishing Guard listener -->
         <service
             android:name=".service.PocketNotificationListener"
@@ -72,7 +81,20 @@
                 android:resource="@xml/accessibility_hibernate_config" />
         </service>
 
-        <!-- Monochrome Home Screen Widget -->
+        <!-- Direct-Talk Xiaozhi Voice Widget -->
+        <receiver
+            android:name=".widget.XiaozhiWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_xiaozhi_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/xiaozhi_widget_info" />
+        </receiver>
+
+        <!-- Compact PocketCare + Xiaozhi Home Screen Widget -->
         <receiver
             android:name=".widget.PocketCareWidgetProvider"
             android:exported="false"

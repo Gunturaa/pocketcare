@@ -1,7 +1,10 @@
 package com.gunturaa.pocketcare
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,14 +20,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -46,11 +47,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.gunturaa.pocketcare.data.AppTab
-import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
 import com.gunturaa.pocketcare.ui.components.TabGlyph
-import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
 import com.gunturaa.pocketcare.ui.screens.AutoScreen
 import com.gunturaa.pocketcare.ui.screens.HomeScreen
 import com.gunturaa.pocketcare.ui.screens.RamScreen
@@ -59,6 +59,7 @@ import com.gunturaa.pocketcare.ui.screens.StorageScreen
 import com.gunturaa.pocketcare.ui.screens.VoiceScreen
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 import com.gunturaa.pocketcare.ui.theme.PocketCareTheme
+import com.gunturaa.pocketcare.widget.XiaozhiWidgetProvider
 
 class MainActivity : ComponentActivity() {
 
@@ -80,7 +81,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.refreshAll()
-        if (granted) viewModel.startXiaozhiListening()
+        if (granted) {
+            viewModel.startXiaozhiListening()
+        } else {
+            viewModel.showSnackbar("Izin mikrofon diperlukan agar Xiaozhi bisa mendengarkan.")
+        }
     }
 
     private val filePickerLauncher = registerForActivityResult(
@@ -116,9 +121,6 @@ class MainActivity : ComponentActivity() {
                     topBar = {
                         EditorialTopBar(
                             isDark = state.isDarkTheme,
-                            xiaozhiState = state.xiaozhiState,
-                            xiaozhiEmotion = state.xiaozhiEmotion,
-                            onOpenXiaozhi = { viewModel.selectTab(AppTab.VOICE) },
                             onToggleTheme = { viewModel.toggleTheme() },
                             onOpenSettings = { viewModel.openSettings(true) }
                         )
@@ -191,7 +193,8 @@ class MainActivity : ComponentActivity() {
                                 onOpenXiaozhiConsole = { openExternalUrl("https://xiaozhi.me") },
                                 onSubmitPrompt = { viewModel.submitVoicePrompt(it) },
                                 onClearHistory = { viewModel.clearVoiceHistory() },
-                                onOpenSettings = { viewModel.openSettings(true) }
+                                onOpenSettings = { viewModel.openSettings(true) },
+                                onPinWidget = { pinXiaozhiWidget() }
                             )
                         }
                     }
@@ -233,18 +236,41 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
-        val target = intent?.getStringExtra(EXTRA_OPEN_TAB) ?: return
+        if (intent == null) return
+        val target = intent.getStringExtra(EXTRA_OPEN_TAB)
         if (target == "VOICE") {
             viewModel.selectTab(AppTab.VOICE)
+        }
+        if (intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)) {
+            startXiaozhiMicWithPermission()
         }
     }
 
     private fun startXiaozhiMicWithPermission() {
-        if (viewModel.uiState.value.permissions.recordAudio) {
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
             viewModel.startXiaozhiListening()
         } else {
             recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
+    }
+
+    private fun pinXiaozhiWidget() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = getSystemService(AppWidgetManager::class.java)
+            if (mgr != null && mgr.isRequestPinAppWidgetSupported) {
+                val provider = ComponentName(this, XiaozhiWidgetProvider::class.java)
+                val ok = mgr.requestPinAppWidget(provider, null, null)
+                if (ok) {
+                    viewModel.showSnackbar("Konfirmasi pemasangan Widget Xiaozhi di layar utama.")
+                    return
+                }
+            }
+        }
+        viewModel.showSnackbar("Tekan lama layar utama HP > Widget > pilih Xiaozhi Suara.")
     }
 
     private fun openExternalUrl(url: String) {
@@ -290,15 +316,13 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val EXTRA_REQUEST_MIC = "extra_request_mic"
     }
 }
 
 @Composable
 private fun EditorialTopBar(
     isDark: Boolean,
-    xiaozhiState: XiaozhiState,
-    xiaozhiEmotion: String,
-    onOpenXiaozhi: () -> Unit,
     onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -312,7 +336,7 @@ private fun EditorialTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -327,32 +351,6 @@ private fun EditorialTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Signature Hilo-inspired Xiaozhi character pill button in top bar
-                Row(
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colors.accent)
-                        .clickable(onClick = onOpenXiaozhi)
-                        .semantics { contentDescription = "Buka asisten suara Xiaozhi" }
-                        .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    XiaozhiMascot(
-                        state = xiaozhiState,
-                        emotion = xiaozhiEmotion,
-                        size = 24.dp,
-                        inverted = true
-                    )
-                    Text(
-                        text = "Xiaozhi",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onAccent
-                    )
-                }
-
                 HeaderSoftPill(
                     label = if (isDark) "Terang" else "Gelap",
                     contentDesc = "Ubah mode terang dan gelap",
@@ -383,7 +381,7 @@ private fun HeaderSoftPill(
             .border(1.dp, colors.border, RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
             .semantics { contentDescription = contentDesc }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -410,7 +408,7 @@ private fun EditorialBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             for (tab in AppTab.entries) {
@@ -430,7 +428,7 @@ private fun EditorialBottomBar(
                         TabGlyph(tab = tab, color = fg)
                         Text(
                             text = tab.label,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = fg,
                             maxLines = 1,

@@ -156,7 +156,7 @@ fun StatusTag(
             color = fg,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp
+            fontSize = 12.sp
         )
     }
 }

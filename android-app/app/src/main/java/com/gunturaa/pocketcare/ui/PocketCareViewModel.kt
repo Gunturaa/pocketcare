@@ -3,24 +3,18 @@ package com.gunturaa.pocketcare.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.gunturaa.pocketcare.core.AndroidMediaController
 import com.gunturaa.pocketcare.core.AndroidUtilityController
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.core.DeviceMonitor
 import com.gunturaa.pocketcare.core.GasClient
 import com.gunturaa.pocketcare.core.LinuxAgentClient
 import com.gunturaa.pocketcare.core.StorageScanner
-import com.gunturaa.pocketcare.core.VoiceCommandRouter
-import com.gunturaa.pocketcare.core.VoiceIntent
-import com.gunturaa.pocketcare.core.XiaozhiClient
-import com.gunturaa.pocketcare.core.XiaozhiOtaClient
+import com.gunturaa.pocketcare.core.XiaozhiSessionManager
 import com.gunturaa.pocketcare.data.ActivityLogEntry
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.data.AutomationSettings
@@ -102,8 +96,6 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     private val scanner = StorageScanner()
     private val gasClient = GasClient()
     private val linuxClient = LinuxAgentClient()
-    private val xiaozhiOtaClient = XiaozhiOtaClient()
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _uiState = MutableStateFlow(
         PocketUiState(
@@ -117,49 +109,36 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     )
     val uiState: StateFlow<PocketUiState> = _uiState.asStateFlow()
 
-    private val xiaozhiClient = XiaozhiClient(
-        onStateChanged = { nextState ->
-            _uiState.update {
-                it.copy(
-                    xiaozhiState = nextState,
-                    xiaozhiError = if (nextState == XiaozhiState.READY || nextState == XiaozhiState.CONNECTING) null else it.xiaozhiError,
-                    xiaozhiActivationCode = if (nextState == XiaozhiState.READY) null else it.xiaozhiActivationCode
-                )
-            }
-        },
-        onEmotionChanged = { emotion ->
-            _uiState.update { it.copy(xiaozhiEmotion = emotion) }
-        },
-        onTranscript = { isUser, text, tag ->
-            appendVoiceMessage(isUser = isUser, text = text, actionTag = tag)
-        },
-        onError = { err ->
-            _uiState.update { it.copy(xiaozhiError = err, snackbarMessage = err) }
-        },
-        onExecuteMcpTool = { name, args ->
-            executeMcpTool(name, args)
-        },
-        onRefreshConfig = {
-            val current = prefs.getXiaozhiConfig()
-            val ota = xiaozhiOtaClient.checkOta(current)
-            if (ota.ok && ota.activationCode == null && ota.wsUrl.isNotBlank()) {
-                val fresh = current.copy(wsUrl = ota.wsUrl, wsToken = ota.wsToken)
-                prefs.saveXiaozhiConfig(fresh)
-                _uiState.update { it.copy(xiaozhiConfig = fresh) }
-                fresh
-            } else {
-                null
+    init {
+        XiaozhiSessionManager.ensureInitialized(application)
+        XiaozhiSessionManager.onDataChanged = { refreshAll() }
+        viewModelScope.launch {
+            XiaozhiSessionManager.snapshot.collect { snap ->
+                _uiState.update {
+                    it.copy(
+                        xiaozhiConfig = snap.config,
+                        xiaozhiState = snap.state,
+                        xiaozhiEmotion = snap.emotion,
+                        autoListenEnabled = snap.autoListenEnabled,
+                        xiaozhiActivationCode = snap.activationCode,
+                        xiaozhiActivationMessage = snap.activationMessage,
+                        xiaozhiError = snap.error,
+                        voiceMessages = snap.messages,
+                        isVoiceProcessing = snap.isProcessing
+                    )
+                }
             }
         }
-    )
-
-    init {
         refreshAll()
     }
 
     override fun onCleared() {
-        xiaozhiClient.shutdown()
+        XiaozhiSessionManager.onDataChanged = null
         super.onCleared()
+    }
+
+    fun showSnackbar(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
     }
 
     fun refreshAll() {
@@ -202,12 +181,10 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleAutoListen() {
-        val next = !_uiState.value.autoListenEnabled
-        xiaozhiClient.autoListenEnabled = next
+        val next = XiaozhiSessionManager.toggleAutoListen(getApplication())
         _uiState.update {
             it.copy(
-                autoListenEnabled = next,
-                snackbarMessage = if (next) "Mode Hands-Free aktif: otomatis dengar setelah Xiaozhi selesai bicara." else "Mode Manual aktif."
+                snackbarMessage = if (next) "Mode Hands-Free aktif." else "Mode Manual aktif."
             )
         }
     }
@@ -253,7 +230,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update {
                 it.copy(
                     permissions = perms,
-                    storageError = "Izin akses penyimpanan belum diberikan. Aktifkan izin dulu agar pemindaian bisa membaca folder unduhan, WhatsApp, dan duplikat."
+                    storageError = "Aktifkan izin penyimpanan terlebih dahulu agar pemindaian bisa berjalan."
                 )
             }
             return
@@ -267,8 +244,8 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                     db.logActivity(
                         ByteFormatter.formatIsoNow(),
                         "Storage",
-                        "Pemindaian selesai (${result.files.size} temuan)",
-                        "Potensi hemat ${ByteFormatter.formatBytes(result.totalReclaimableBytes)} dari ${result.scannedCount} file"
+                        "Pemindaian selesai (${result.files.size} file)",
+                        "Hemat ${ByteFormatter.formatBytes(result.totalReclaimableBytes)}"
                     )
                 }
                 _uiState.update {
@@ -302,8 +279,8 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                     db.logActivity(
                         ByteFormatter.formatIsoNow(),
                         "Storage",
-                        "Hapus $deletedCount file lokal",
-                        "Berhasil mengosongkan ${ByteFormatter.formatBytes(freedBytes)}"
+                        "Hapus $deletedCount file",
+                        "Hemat ${ByteFormatter.formatBytes(freedBytes)}"
                     )
                 }
             }
@@ -315,9 +292,9 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                     scanResult = updatedScan,
                     selectedFilePaths = emptySet(),
                     snackbarMessage = if (deletedCount > 0) {
-                        "Berhasil menghapus $deletedCount file (${ByteFormatter.formatBytes(freedBytes)})"
+                        "Terhapus $deletedCount file (${ByteFormatter.formatBytes(freedBytes)})"
                     } else {
-                        "Tidak ada file yang berhasil dihapus. Periksa izin penyimpanan."
+                        "Tidak ada file yang terhapus."
                     }
                 )
             }
@@ -329,7 +306,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         val state = _uiState.value
         val config = state.cloudConfig
         if (!config.isConfigured) {
-            _uiState.update { it.copy(snackbarMessage = "Atur URL & Token Google Apps Script di Pengaturan Cloud terlebih dahulu.") }
+            _uiState.update { it.copy(snackbarMessage = "Atur URL & Token Google Apps Script di Pengaturan dulu.") }
             return
         }
         val selectedFiles = state.scanResult?.files?.filter { state.selectedFilePaths.contains(it.path) }.orEmpty()
@@ -360,12 +337,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 if (freedBytes > 0L) prefs.addFreedBytes(freedBytes)
                 if (uploadedCount > 0) {
-                    val note = if (deleteLocalAfterUpload) {
-                        "Lokal dihapus, hemat ${ByteFormatter.formatBytes(freedBytes)}"
-                    } else {
-                        "Salinan lokal tetap dipertahankan"
-                    }
-                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Offload $uploadedCount file ke Google Drive", note)
+                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Offload $uploadedCount file ke Drive", "Hemat ${ByteFormatter.formatBytes(freedBytes)}")
                 }
             }
 
@@ -374,11 +346,11 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             }
             val msg = when {
                 uploadedCount == selectedFiles.size && deleteLocalAfterUpload ->
-                    "Offload $uploadedCount file ke Drive selesai, lokal dihemat ${ByteFormatter.formatBytes(freedBytes)}"
+                    "Offload $uploadedCount file selesai, hemat ${ByteFormatter.formatBytes(freedBytes)}"
                 uploadedCount == selectedFiles.size ->
-                    "Berhasil unggah $uploadedCount file ke Google Drive"
+                    "Unggah $uploadedCount file ke Google Drive berhasil"
                 uploadedCount > 0 ->
-                    "Berhasil $uploadedCount/${selectedFiles.size} file. Sebagian gagal: ${firstError.orEmpty()}"
+                    "Berhasil $uploadedCount/${selectedFiles.size} file: ${firstError.orEmpty()}"
                 else ->
                     "Gagal offload: ${firstError ?: "periksa koneksi & ukuran file (maks 12 MB)"}"
             }
@@ -423,12 +395,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             HibernateSession.arm(durationMs = 10_000L)
         }
         viewModelScope.launch(Dispatchers.IO) {
-            db.logActivity(
-                ByteFormatter.formatIsoNow(),
-                "RAM",
-                "Istirahatkan $appName",
-                if (perms.accessibilityHibernate) "Auto-Hibernate aktif" else "Dibuka manual ke Info Aplikasi"
-            )
+            db.logActivity(ByteFormatter.formatIsoNow(), "RAM", "Istirahatkan $appName", "Info Aplikasi")
         }
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:$packageName")
@@ -455,13 +422,13 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             withContext(Dispatchers.IO) {
                 db.insertFinance(entry)
                 val sign = if (direction == "IN") "+" else "-"
-                db.logActivity(iso, "Finance", "Catat manual ($sign${ByteFormatter.formatRupiah(amount)})", merchant.trim())
+                db.logActivity(iso, "Finance", "Catat ($sign${ByteFormatter.formatRupiah(amount)})", merchant.trim())
             }
             CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
             _uiState.update {
                 it.copy(
                     showAddFinanceModal = false,
-                    snackbarMessage = "Transaksi tersimpan lokal & masuk antrean sinkronisasi."
+                    snackbarMessage = "Transaksi tersimpan & masuk antrean Sheets."
                 )
             }
             refreshAll()
@@ -496,7 +463,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingCloud = true) }
             val res = withContext(Dispatchers.IO) { gasClient.exportMonthlyPdf(config) }
-            val msg = if (res.ok) "Laporan PDF Bulanan berhasil disimpan ke folder Reports Google Drive." else "Gagal ekspor PDF: ${res.message}"
+            val msg = if (res.ok) "Laporan PDF Bulanan disimpan ke Google Drive." else "Gagal ekspor PDF: ${res.message}"
             _uiState.update { it.copy(isSyncingCloud = false, snackbarMessage = msg) }
         }
     }
@@ -530,10 +497,10 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 val tel = monitor.readTelemetry()
                 val telOk = gasClient.sendTelemetry(config, tel, prefs.getFreedBytesTotal())
                 if (financeSynced > 0 || alertsSynced > 0 || telOk) {
-                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Sinkronisasi cloud berhasil", "Keuangan: $financeSynced, Alert: $alertsSynced")
-                    "Sinkron selesai ($financeSynced transaksi, $alertsSynced alert)"
+                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Sinkronisasi cloud selesai", "$financeSynced transaksi")
+                    "Sinkron selesai ($financeSynced transaksi)"
                 } else {
-                    "Sinkron gagal. Periksa koneksi internet dan token Apps Script."
+                    "Sinkron gagal. Periksa koneksi & token Apps Script."
                 }
             }
             _uiState.update { it.copy(isSyncingCloud = false, snackbarMessage = summary) }
@@ -562,7 +529,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             }
             if (res.ok) {
                 withContext(Dispatchers.IO) {
-                    db.logActivity(ByteFormatter.formatIsoNow(), "Linux", "Aksi $action berhasil", res.message)
+                    db.logActivity(ByteFormatter.formatIsoNow(), "Linux", "Aksi laptop berhasil", res.message)
                 }
             }
             _uiState.update { it.copy(isRunningLinuxAction = false, snackbarMessage = res.message) }
@@ -586,14 +553,10 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_get")
             }
             val msg = if (res.ok) {
-                val clip = try {
-                    JSONObject(res.rawJson).optString("clipboard", "")
-                } catch (_: Exception) {
-                    ""
-                }
+                val clip = try { JSONObject(res.rawJson).optString("clipboard", "") } catch (_: Exception) { "" }
                 if (clip.isNotBlank()) {
                     AndroidUtilityController.writePhoneClipboard(getApplication(), clip)
-                    "Clipboard laptop disalin ke HP (${clip.take(40)})."
+                    "Clipboard laptop disalin ke HP."
                 } else {
                     "Clipboard laptop kosong."
                 }
@@ -643,368 +606,35 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun saveXiaozhiOtaUrl(otaUrl: String) {
-        val current = prefs.getXiaozhiConfig()
-        val updated = current.copy(otaUrl = otaUrl.trim().ifBlank { PocketCarePrefs.DEFAULT_XIAOZHI_OTA })
-        prefs.saveXiaozhiConfig(updated)
-        _uiState.update { it.copy(xiaozhiConfig = prefs.getXiaozhiConfig(), snackbarMessage = "URL server Xiaozhi tersimpan.") }
+        XiaozhiSessionManager.saveOtaUrl(getApplication(), otaUrl)
+        _uiState.update { it.copy(snackbarMessage = "URL server Xiaozhi tersimpan.") }
     }
 
     fun connectXiaozhi() {
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    xiaozhiState = XiaozhiState.CHECKING_OTA,
-                    xiaozhiError = null,
-                    xiaozhiActivationCode = null,
-                    xiaozhiActivationMessage = null
-                )
-            }
-            val currentCfg = prefs.getXiaozhiConfig()
-            val otaRes = withContext(Dispatchers.IO) { xiaozhiOtaClient.checkOta(currentCfg) }
-
-            if (!otaRes.ok) {
-                _uiState.update {
-                    it.copy(
-                        xiaozhiState = XiaozhiState.DISCONNECTED,
-                        xiaozhiError = otaRes.error ?: "Gagal cek Xiaozhi OTA."
-                    )
-                }
-                return@launch
-            }
-
-            val updatedCfg = currentCfg.copy(wsUrl = otaRes.wsUrl, wsToken = otaRes.wsToken)
-            prefs.saveXiaozhiConfig(updatedCfg)
-            _uiState.update { it.copy(xiaozhiConfig = updatedCfg) }
-
-            if (otaRes.activationCode != null) {
-                _uiState.update {
-                    it.copy(
-                        xiaozhiState = XiaozhiState.AWAITING_ACTIVATION,
-                        xiaozhiActivationCode = otaRes.activationCode,
-                        xiaozhiActivationMessage = otaRes.activationMessage
-                            ?: "Buka xiaozhi.me, tambahkan perangkat baru, lalu masukkan kode 6 digit ini."
-                    )
-                }
-                return@launch
-            }
-
-            xiaozhiClient.autoListenEnabled = _uiState.value.autoListenEnabled
-            xiaozhiClient.connect(updatedCfg)
-        }
+        XiaozhiSessionManager.connect(getApplication(), startListeningOnReady = false)
     }
 
     fun disconnectXiaozhi() {
-        xiaozhiClient.disconnect()
-        _uiState.update { it.copy(xiaozhiState = XiaozhiState.DISCONNECTED, xiaozhiEmotion = "", xiaozhiError = null) }
+        XiaozhiSessionManager.disconnect(getApplication())
     }
 
     fun startXiaozhiListening() {
-        xiaozhiClient.startListening()
+        XiaozhiSessionManager.startListening(getApplication())
     }
 
     fun stopXiaozhiListening() {
-        xiaozhiClient.stopListening(sendStopEvent = true)
+        XiaozhiSessionManager.stopListening(getApplication())
     }
 
     fun abortXiaozhiSpeaking() {
-        xiaozhiClient.abortSpeaking()
-        _uiState.update { it.copy(xiaozhiState = XiaozhiState.READY) }
+        XiaozhiSessionManager.abortSpeaking(getApplication())
     }
 
     fun clearVoiceHistory() {
-        _uiState.update { it.copy(voiceMessages = emptyList()) }
+        XiaozhiSessionManager.clearHistory()
     }
 
     fun submitVoicePrompt(rawText: String) {
-        val prompt = rawText.trim()
-        if (prompt.isBlank()) return
-
-        appendVoiceMessage(isUser = true, text = prompt, actionTag = null)
-
-        val intent = VoiceCommandRouter.route(prompt)
-        if (intent is VoiceIntent.FreeChat) {
-            if (xiaozhiClient.isConnected()) {
-                xiaozhiClient.sendTextUtterance(prompt)
-            } else {
-                val cfg = prefs.getXiaozhiConfig()
-                if (cfg.wsUrl.isNotBlank()) {
-                    xiaozhiClient.autoListenEnabled = _uiState.value.autoListenEnabled
-                    xiaozhiClient.connect(cfg, sendTextOnReady = prompt)
-                } else {
-                    appendVoiceMessage(
-                        isUser = false,
-                        text = "Xiaozhi AI belum terhubung. Ketuk karakter Xiaozhi atau tombol Hubungkan untuk mengobrol dengan Xiaozhi asli.",
-                        actionTag = "Info"
-                    )
-                }
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isVoiceProcessing = true) }
-            val (tag, reply) = withContext(Dispatchers.IO) { executeLocalIntent(intent, prompt) }
-            appendVoiceMessage(isUser = false, text = reply, actionTag = tag)
-            _uiState.update { it.copy(isVoiceProcessing = false) }
-            refreshAll()
-        }
-    }
-
-    private fun executeLocalIntent(intent: VoiceIntent, rawPrompt: String): Pair<String, String> {
-        val ctx = getApplication<Application>()
-        return when (intent) {
-            is VoiceIntent.PlayMusic -> {
-                if (intent.targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "play_music", mapOf("query" to intent.query))
-                    "Linux Musik" to res.message
-                } else {
-                    mainHandler.post { AndroidMediaController.playMusicOnPhone(ctx, intent.query) }
-                    "Musik HP" to "Memutar \"${intent.query.ifBlank { "musik" }}\" di HP."
-                }
-            }
-            is VoiceIntent.MediaControl -> {
-                if (intent.targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "media_${intent.command}")
-                    "Linux Musik" to res.message
-                } else {
-                    "Musik HP" to AndroidMediaController.dispatchMediaKey(ctx, intent.command)
-                }
-            }
-            is VoiceIntent.SetVolume -> {
-                if (intent.targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "set_volume", mapOf("value" to intent.percent))
-                    "Linux Vol" to res.message
-                } else {
-                    "Volume HP" to AndroidMediaController.setPhoneVolume(ctx, intent.percent)
-                }
-            }
-            is VoiceIntent.CheckStatus -> {
-                if (intent.targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "system_status")
-                    "Linux Status" to res.message
-                } else {
-                    val tel = monitor.readTelemetry()
-                    "Status HP" to "RAM bebas HP ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}, " +
-                        "storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%."
-                }
-            }
-            is VoiceIntent.RecordFinance -> {
-                recordFinanceFromVoice(intent.amount, intent.direction, intent.merchant, intent.category, rawPrompt)
-            }
-            is VoiceIntent.LinuxAction -> {
-                val extras = if (intent.appName.isNotBlank()) mapOf("app" to intent.appName) else emptyMap()
-                val res = linuxClient.sendAction(_uiState.value.linuxConfig, intent.action, extras, timeoutMs = 12_000)
-                "Linux" to res.message
-            }
-            is VoiceIntent.DailySummary -> {
-                "Rekap" to computeDailySummaryText()
-            }
-            is VoiceIntent.SetTimer -> {
-                mainHandler.post { AndroidUtilityController.setTimer(ctx, intent.minutes, intent.label) }
-                "Timer" to "Memasang timer ${intent.minutes} menit di HP."
-            }
-            is VoiceIntent.SetAlarm -> {
-                mainHandler.post { AndroidUtilityController.setAlarm(ctx, intent.hour, intent.minute, intent.label) }
-                "Alarm" to "Memasang alarm pukul %02d:%02d di HP.".format(intent.hour, intent.minute)
-            }
-            is VoiceIntent.ClipboardSync -> {
-                if (intent.toLaptop) {
-                    val txt = AndroidUtilityController.readPhoneClipboard(ctx)
-                    if (txt.isBlank()) {
-                        "Clipboard" to "Clipboard HP kosong."
-                    } else {
-                        val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_set", mapOf("text" to txt))
-                        "Clipboard" to res.message
-                    }
-                } else {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_get")
-                    if (res.ok) {
-                        val clip = try { JSONObject(res.rawJson).optString("clipboard", "") } catch (_: Exception) { "" }
-                        if (clip.isNotBlank()) {
-                            mainHandler.post { AndroidUtilityController.writePhoneClipboard(ctx, clip) }
-                            "Clipboard" to "Clipboard laptop disalin ke HP: ${clip.take(60)}"
-                        } else {
-                            "Clipboard" to "Clipboard laptop kosong."
-                        }
-                    } else {
-                        "Clipboard" to res.message
-                    }
-                }
-            }
-            is VoiceIntent.FreeChat -> "Info" to ""
-        }
-    }
-
-    private fun computeDailySummaryText(): String {
-        val cfg = _uiState.value.cloudConfig
-        if (cfg.isConfigured) {
-            val res = gasClient.fetchDailySummary(cfg)
-            if (res.ok) {
-                try {
-                    val data = JSONObject(res.rawJson).optJSONObject("data")
-                    if (data != null) {
-                        val out = data.optLong("totalOut", 0L)
-                        val inc = data.optLong("totalIn", 0L)
-                        val count = data.optInt("txCount", 0)
-                        val limit = data.optLong("dailyBudgetLimit", 0L)
-                        val budgetNote = if (limit > 0 && out > limit) " Peringatan: melebihi batas harian ${ByteFormatter.formatRupiah(limit)}." else ""
-                        return "Rekap Google Sheets hari ini: pengeluaran ${ByteFormatter.formatRupiah(out)}, pemasukan ${ByteFormatter.formatRupiah(inc)} ($count transaksi).$budgetNote"
-                    }
-                } catch (_: Exception) {
-                }
-            }
-        }
-        val todayPrefix = ByteFormatter.formatIsoNow().substring(0, 10)
-        val entries = db.listFinance(100).filter { it.timestamp.startsWith(todayPrefix) }
-        val totalOut = entries.filter { it.direction != "IN" }.sumOf { it.amount }
-        val totalIn = entries.filter { it.direction == "IN" }.sumOf { it.amount }
-        return "Rekap lokal hari ini: pengeluaran ${ByteFormatter.formatRupiah(totalOut)}, pemasukan ${ByteFormatter.formatRupiah(totalIn)} (${entries.size} transaksi)."
-    }
-
-    private fun executeMcpTool(name: String, args: JSONObject): Pair<Boolean, String> {
-        val ctx = getApplication<Application>()
-        val targetLaptop = args.optString("target", "phone").equals("laptop", ignoreCase = true)
-
-        val (ok, result) = when (name) {
-            "play_music" -> {
-                val query = args.optString("query", "")
-                if (targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "play_music", mapOf("query" to query))
-                    res.ok to res.message
-                } else {
-                    mainHandler.post { AndroidMediaController.playMusicOnPhone(ctx, query) }
-                    true to "Memutar $query di HP Android."
-                }
-            }
-            "control_media" -> {
-                val cmd = args.optString("command", "play_pause")
-                if (targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "media_$cmd")
-                    res.ok to res.message
-                } else {
-                    true to AndroidMediaController.dispatchMediaKey(ctx, cmd)
-                }
-            }
-            "set_volume" -> {
-                val pct = args.optInt("percent", 50)
-                if (targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "set_volume", mapOf("value" to pct))
-                    res.ok to res.message
-                } else {
-                    true to AndroidMediaController.setPhoneVolume(ctx, pct)
-                }
-            }
-            "get_device_status" -> {
-                if (targetLaptop) {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "system_status")
-                    res.ok to res.message
-                } else {
-                    val tel = monitor.readTelemetry()
-                    true to "RAM bebas ${ByteFormatter.formatBytes(tel.ramAvailBytes)} dari ${ByteFormatter.formatBytes(tel.ramTotalBytes)}, " +
-                        "storage bebas ${ByteFormatter.formatBytes(tel.storageAvailBytes)}, baterai ${tel.batteryPercent}%."
-                }
-            }
-            "record_finance" -> {
-                val amount = args.optLong("amount", 0L)
-                val direction = args.optString("direction", "OUT").uppercase()
-                val merchant = args.optString("merchant", "Transaksi Xiaozhi")
-                val category = args.optString("category", "Suara")
-                if (amount <= 0L) {
-                    false to "Nominal Rupiah tidak valid."
-                } else {
-                    val (_, msg) = recordFinanceFromVoice(amount, direction, merchant, category, "MCP Xiaozhi")
-                    true to msg
-                }
-            }
-            "control_linux" -> {
-                val action = args.optString("action", "")
-                val app = args.optString("app", "")
-                val extras = if (app.isNotBlank()) mapOf("app" to app) else emptyMap()
-                val res = linuxClient.sendAction(_uiState.value.linuxConfig, action, extras)
-                res.ok to res.message
-            }
-            "get_daily_summary" -> true to computeDailySummaryText()
-            "set_alarm_or_timer" -> {
-                val kind = args.optString("type", "timer").lowercase()
-                val label = args.optString("label", "Xiaozhi")
-                if (kind == "alarm") {
-                    val h = args.optInt("hour", 7)
-                    val m = args.optInt("minute", 0)
-                    mainHandler.post { AndroidUtilityController.setAlarm(ctx, h, m, label) }
-                    true to "Alarm pukul %02d:%02d dipasang.".format(h, m)
-                } else {
-                    val mins = args.optInt("minutes", 5)
-                    mainHandler.post { AndroidUtilityController.setTimer(ctx, mins, label) }
-                    true to "Timer $mins menit dipasang."
-                }
-            }
-            "sync_clipboard_linux" -> {
-                val dir = args.optString("direction", "to_laptop")
-                if (dir == "from_laptop") {
-                    val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_get")
-                    val clip = try { JSONObject(res.rawJson).optString("clipboard", "") } catch (_: Exception) { "" }
-                    if (res.ok && clip.isNotBlank()) {
-                        mainHandler.post { AndroidUtilityController.writePhoneClipboard(ctx, clip) }
-                        true to "Clipboard laptop disalin ke HP: ${clip.take(60)}"
-                    } else {
-                        false to res.message
-                    }
-                } else {
-                    val text = args.optString("text", "").ifBlank { AndroidUtilityController.readPhoneClipboard(ctx) }
-                    if (text.isBlank()) false to "Clipboard HP kosong."
-                    else {
-                        val res = linuxClient.sendAction(_uiState.value.linuxConfig, "clipboard_set", mapOf("text" to text))
-                        res.ok to res.message
-                    }
-                }
-            }
-            "laptop_quick_action" -> {
-                val act = args.optString("action", "")
-                val res = linuxClient.sendAction(_uiState.value.linuxConfig, act, timeoutMs = 12_000)
-                res.ok to res.message
-            }
-            else -> false to "Tool $name tidak tersedia."
-        }
-
-        appendVoiceMessage(isUser = false, text = result, actionTag = "MCP")
-        refreshAll()
-        return ok to result
-    }
-
-    private fun recordFinanceFromVoice(
-        amount: Long,
-        direction: String,
-        merchant: String,
-        category: String,
-        rawNote: String
-    ): Pair<String, String> {
-        val iso = ByteFormatter.formatIsoNow()
-        val entry = FinanceEntry(
-            id = UUID.randomUUID().toString(),
-            timestamp = iso,
-            direction = direction,
-            amount = amount,
-            merchant = merchant,
-            sourceApp = "Xiaozhi",
-            category = category,
-            rawNote = rawNote.take(200),
-            synced = false
-        )
-        db.insertFinance(entry)
-        val label = if (direction == "IN") "pemasukan" else "pengeluaran"
-        db.logActivity(iso, "Xiaozhi", "Catat $label ${ByteFormatter.formatRupiah(amount)}", merchant)
-        CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
-        return "Sheets" to "Tercatat $label ${ByteFormatter.formatRupiah(amount)} untuk $merchant dan masuk antrean Google Sheets."
-    }
-
-    private fun appendVoiceMessage(isUser: Boolean, text: String, actionTag: String?) {
-        val msg = VoiceMessage(
-            id = UUID.randomUUID().toString(),
-            isUser = isUser,
-            text = text,
-            actionTag = actionTag,
-            timestamp = ByteFormatter.formatIsoNow()
-        )
-        _uiState.update { it.copy(voiceMessages = (it.voiceMessages + msg).takeLast(50)) }
+        XiaozhiSessionManager.submitPrompt(getApplication(), rawText)
     }
 }

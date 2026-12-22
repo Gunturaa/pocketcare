@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PocketCare</string>
+    <string name="widget_xiaozhi_label">Xiaozhi Suara</string>
     <string name="notification_listener_label">PocketCare Finance &amp; Security Listener</string>
     <string name="accessibility_service_label">PocketCare RAM Auto-Hibernate</string>
     <string name="accessibility_service_description">Membantu menekan Paksa Berhenti pada layar Info Aplikasi saat kamu menjalankan Auto-Hibernate di PocketCare. Tidak membaca kata sandi atau pesan pribadi.</string>

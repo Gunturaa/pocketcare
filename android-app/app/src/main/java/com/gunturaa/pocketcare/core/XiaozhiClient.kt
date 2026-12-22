@@ -30,12 +30,13 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Native Xiaozhi AI WebSocket + Pure-Java Opus Audio + Device-Side MCP Client.
  *
- * Stability architecture:
- * - Dedicated AudioTrack queue thread so speaker writes never stall OkHttp's reader thread.
- * - Dedicated MCP worker thread so slow tools (Linux YouTube/GAS) never stall WebSocket frames.
- * - Identity guard (`ws !== webSocket`) prevents stale closing sockets from nuking new sessions.
- * - No aggressive client pingInterval (OkHttp still replies to server pings automatically).
- * - Automatic background reconnect with exponential backoff + OTA token refresh on idle drops.
+ * Key audio & UX guarantees:
+ * - Uses VOICE_RECOGNITION / MIC (never VOICE_COMMUNICATION) so Android stays in normal media mode
+ *   and never mutes YouTube/Spotify audio.
+ * - Automatically pauses AudioTrack when idle so external music apps have clean audio output.
+ * - Immediately stops recording when server starts TTS so "Mulai Bicara" and "Bicara Lagi" never
+ *   get stuck behind a stale isRecording flag.
+ * - Runs recorder start/stop and MCP tools off the UI and OkHttp reader threads.
  */
 class XiaozhiClient(
     private val onStateChanged: (XiaozhiState) -> Unit,
@@ -51,8 +52,8 @@ class XiaozhiClient(
         .retryOnConnectionFailure(true)
         .build()
 
-    private val reconnectExecutor = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "PocketCare-Xiaozhi-Reconnect").apply { isDaemon = true }
+    private val controlExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "PocketCare-Xiaozhi-Ctrl").apply { isDaemon = true }
     }
     private val mcpExecutor = Executors.newCachedThreadPool { r ->
         Thread(r, "PocketCare-Xiaozhi-MCP").apply { isDaemon = true }
@@ -85,7 +86,13 @@ class XiaozhiClient(
     private val isHelloCompleted = AtomicBoolean(false)
     private val reconnectAttempt = AtomicInteger(0)
 
+    private val recordLock = Any()
     private val isRecording = AtomicBoolean(false)
+
+    @Volatile
+    private var activeRecorder: AudioRecord? = null
+
+    @Volatile
     private var recordThread: Thread? = null
 
     private val audioQueue = LinkedBlockingQueue<ByteArray>(256)
@@ -98,7 +105,9 @@ class XiaozhiClient(
     @Volatile
     private var serverFrameDurationMs: Int = 60
 
-    fun isConnected(): Boolean = webSocket != null && isHelloCompleted.get()
+    fun isConnected(): Boolean = synchronized(socketLock) { webSocket != null } && isHelloCompleted.get()
+
+    fun isRecordingNow(): Boolean = isRecording.get()
 
     fun connect(
         config: XiaozhiConfig,
@@ -203,7 +212,7 @@ class XiaozhiClient(
             }
         }
         if (!cleared) return
-        stopListening(sendStopEvent = false)
+        stopListeningSync(sendStopEvent = false)
         stopPlaybackThread()
         isHelloCompleted.set(false)
         sessionId = ""
@@ -228,7 +237,7 @@ class XiaozhiClient(
 
         cancelScheduledReconnect()
         val shouldRefreshOta = (httpCode == 401 || httpCode == 403) || attempt >= 2
-        reconnectFuture = reconnectExecutor.schedule({
+        reconnectFuture = controlExecutor.schedule({
             if (!shouldStayConnected.get()) return@schedule
             var cfg = lastConfig
             if (shouldRefreshOta && onRefreshConfig != null) {
@@ -252,7 +261,7 @@ class XiaozhiClient(
     }
 
     private fun closeCurrentSocketOnly() {
-        stopListening(sendStopEvent = false)
+        stopListeningSync(sendStopEvent = false)
         stopPlaybackThread()
         val oldWs = synchronized(socketLock) {
             val prev = webSocket
@@ -280,15 +289,28 @@ class XiaozhiClient(
         }
     }
 
+    fun prepareForExternalMedia() {
+        audioQueue.clear()
+        stopListening(sendStopEvent = false)
+        abortSpeaking()
+    }
+
     fun shutdown() {
         disconnect(silent = true)
-        reconnectExecutor.shutdownNow()
+        controlExecutor.shutdownNow()
         mcpExecutor.shutdownNow()
     }
 
     @SuppressLint("MissingPermission")
     fun startListening() {
-        val ws = webSocket
+        controlExecutor.execute {
+            startListeningInternal()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startListeningInternal() {
+        val ws = synchronized(socketLock) { webSocket }
         if (ws == null || !isHelloCompleted.get()) {
             pendingStartListeningAfterHello = true
             if (ws == null) {
@@ -302,10 +324,14 @@ class XiaozhiClient(
             }
             return
         }
-        if (isRecording.get()) return
+
+        // Always cleanly tear down any lingering recorder so Mulai Bicara / Bicara Lagi never gets stuck.
+        if (isRecording.get() || recordThread?.isAlive == true) {
+            stopListeningSync(sendStopEvent = false)
+        }
 
         audioQueue.clear()
-        abortSpeaking()
+        sendAbortToServer(ws)
 
         val startMsg = JSONObject().apply {
             if (sessionId.isNotBlank()) put("session_id", sessionId)
@@ -316,83 +342,132 @@ class XiaozhiClient(
         ws.send(startMsg.toString())
         onStateChanged(XiaozhiState.LISTENING)
 
-        isRecording.set(true)
-        recordThread = Thread {
-            var recorder: AudioRecord? = null
-            try {
-                val minBuf = AudioRecord.getMinBufferSize(
-                    CAPTURE_SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-                val frameSamples = CAPTURE_SAMPLE_RATE * CAPTURE_FRAME_MS / 1000
-                val bufferBytes = maxOf(minBuf, frameSamples * 4)
+        synchronized(recordLock) {
+            isRecording.set(true)
+            recordThread = Thread {
+                var recorder: AudioRecord? = null
+                try {
+                    val minBuf = AudioRecord.getMinBufferSize(
+                        CAPTURE_SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    val frameSamples = CAPTURE_SAMPLE_RATE * CAPTURE_FRAME_MS / 1000
+                    val bufferBytes = maxOf(minBuf, frameSamples * 4)
 
-                recorder = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    recorder = createAudioRecorder(bufferBytes)
+                    if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                        onError("Mikrofon tidak dapat diinisialisasi. Pastikan izin mikrofon aktif.")
+                        isRecording.set(false)
+                        if (isHelloCompleted.get()) onStateChanged(XiaozhiState.READY)
+                        return@Thread
+                    }
+                    activeRecorder = recorder
+
+                    val encoder = OpusEncoder(CAPTURE_SAMPLE_RATE, 1, OpusApplication.OPUS_APPLICATION_VOIP).apply {
+                        bitrate = 24000
+                    }
+                    val pcmFrame = ShortArray(frameSamples)
+                    val opusOut = ByteArray(1275)
+
+                    recorder.startRecording()
+                    while (isRecording.get() && synchronized(socketLock) { webSocket === ws }) {
+                        var offset = 0
+                        while (offset < frameSamples && isRecording.get()) {
+                            val read = recorder.read(pcmFrame, offset, frameSamples - offset)
+                            if (read <= 0) break
+                            offset += read
+                        }
+                        if (offset == frameSamples && isRecording.get() && synchronized(socketLock) { webSocket === ws }) {
+                            val encodedLen = encoder.encode(pcmFrame, 0, frameSamples, opusOut, 0, opusOut.size)
+                            if (encodedLen > 0) {
+                                ws.send(opusOut.toByteString(0, encodedLen))
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (isRecording.get()) {
+                        onError("Gagal streaming suara: ${e.message ?: e.javaClass.simpleName}")
+                    }
+                } finally {
+                    isRecording.set(false)
+                    activeRecorder = null
+                    try {
+                        recorder?.stop()
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        recorder?.release()
+                    } catch (_: Exception) {
+                    }
+                }
+            }.apply {
+                name = "PocketCare-Xiaozhi-Mic"
+                start()
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createAudioRecorder(bufferBytes: Int): AudioRecord? {
+        // VOICE_RECOGNITION and MIC keep Android in normal media audio mode so YouTube/Spotify audio plays cleanly.
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
+        )
+        for (src in sources) {
+            try {
+                val rec = AudioRecord(
+                    src,
                     CAPTURE_SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     bufferBytes
                 )
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    onError("Mikrofon tidak dapat diinisialisasi. Pastikan izin mikrofon aktif.")
-                    isRecording.set(false)
-                    onStateChanged(XiaozhiState.READY)
-                    return@Thread
+                if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                    return rec
                 }
-
-                val encoder = OpusEncoder(CAPTURE_SAMPLE_RATE, 1, OpusApplication.OPUS_APPLICATION_VOIP).apply {
-                    bitrate = 24000
-                }
-                val pcmFrame = ShortArray(frameSamples)
-                val opusOut = ByteArray(1275)
-
-                recorder.startRecording()
-                while (isRecording.get() && webSocket === ws) {
-                    var offset = 0
-                    while (offset < frameSamples && isRecording.get()) {
-                        val read = recorder.read(pcmFrame, offset, frameSamples - offset)
-                        if (read <= 0) break
-                        offset += read
-                    }
-                    if (offset == frameSamples && isRecording.get() && webSocket === ws) {
-                        val encodedLen = encoder.encode(pcmFrame, 0, frameSamples, opusOut, 0, opusOut.size)
-                        if (encodedLen > 0) {
-                            ws.send(opusOut.toByteString(0, encodedLen))
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                onError("Gagal streaming suara: ${e.message ?: e.javaClass.simpleName}")
-            } finally {
-                try {
-                    recorder?.stop()
-                    recorder?.release()
-                } catch (_: Exception) {
-                }
+                rec.release()
+            } catch (_: Exception) {
             }
-        }.apply {
-            name = "PocketCare-Xiaozhi-Mic"
-            start()
         }
+        return null
     }
 
     fun stopListening(sendStopEvent: Boolean = true) {
-        if (!isRecording.compareAndSet(true, false)) return
-        try {
-            recordThread?.join(500)
-        } catch (_: Exception) {
+        controlExecutor.execute {
+            stopListeningSync(sendStopEvent)
         }
-        recordThread = null
+    }
 
-        if (sendStopEvent) {
+    private fun stopListeningSync(sendStopEvent: Boolean) {
+        val wasRecording = isRecording.getAndSet(false)
+        val rec = activeRecorder
+        if (rec != null) {
+            try {
+                rec.stop()
+            } catch (_: Exception) {
+            }
+        }
+        val thread = synchronized(recordLock) {
+            val t = recordThread
+            recordThread = null
+            t
+        }
+        if (thread != null && thread !== Thread.currentThread()) {
+            try {
+                thread.join(350)
+            } catch (_: Exception) {
+            }
+        }
+
+        if (sendStopEvent && wasRecording) {
             val stopMsg = JSONObject().apply {
                 if (sessionId.isNotBlank()) put("session_id", sessionId)
                 put("type", "listen")
                 put("state", "stop")
             }
-            webSocket?.send(stopMsg.toString())
+            synchronized(socketLock) { webSocket }?.send(stopMsg.toString())
             if (isHelloCompleted.get()) {
                 onStateChanged(XiaozhiState.READY)
             }
@@ -400,7 +475,7 @@ class XiaozhiClient(
     }
 
     fun sendTextUtterance(text: String) {
-        val ws = webSocket
+        val ws = synchronized(socketLock) { webSocket }
         if (ws == null || !isHelloCompleted.get()) {
             pendingTextAfterHello = text
             if (ws == null) {
@@ -412,7 +487,8 @@ class XiaozhiClient(
             return
         }
         audioQueue.clear()
-        abortSpeaking()
+        stopListening(sendStopEvent = false)
+        sendAbortToServer(ws)
         val msg = JSONObject().apply {
             if (sessionId.isNotBlank()) put("session_id", sessionId)
             put("type", "listen")
@@ -425,7 +501,12 @@ class XiaozhiClient(
 
     fun abortSpeaking() {
         audioQueue.clear()
-        val ws = webSocket ?: return
+        stopListening(sendStopEvent = false)
+        val ws = synchronized(socketLock) { webSocket } ?: return
+        sendAbortToServer(ws)
+    }
+
+    private fun sendAbortToServer(ws: WebSocket) {
         val msg = JSONObject().apply {
             if (sessionId.isNotBlank()) put("session_id", sessionId)
             put("type", "abort")
@@ -472,8 +553,17 @@ class XiaozhiClient(
                 "tts" -> {
                     val state = json.optString("state", "")
                     when (state) {
-                        "start" -> onStateChanged(XiaozhiState.SPEAKING)
+                        "start" -> {
+                            // Server started replying: always stop mic so isRecording never blocks future taps.
+                            if (isRecording.get()) {
+                                stopListening(sendStopEvent = false)
+                            }
+                            onStateChanged(XiaozhiState.SPEAKING)
+                        }
                         "sentence_start" -> {
+                            if (isRecording.get()) {
+                                stopListening(sendStopEvent = false)
+                            }
                             onStateChanged(XiaozhiState.SPEAKING)
                             val text = json.optString("text", "").trim()
                             if (text.isNotBlank()) {
@@ -483,10 +573,10 @@ class XiaozhiClient(
                         "stop" -> {
                             if (!isRecording.get()) {
                                 onStateChanged(XiaozhiState.READY)
-                                if (autoListenEnabled && webSocket === ws) {
-                                    reconnectExecutor.schedule({
-                                        if (autoListenEnabled && webSocket === ws && isHelloCompleted.get() && !isRecording.get()) {
-                                            startListening()
+                                if (autoListenEnabled && synchronized(socketLock) { webSocket === ws }) {
+                                    controlExecutor.schedule({
+                                        if (autoListenEnabled && synchronized(socketLock) { webSocket === ws } && isHelloCompleted.get() && !isRecording.get()) {
+                                            startListeningInternal()
                                         }
                                     }, 350, TimeUnit.MILLISECONDS)
                                 }
@@ -501,13 +591,12 @@ class XiaozhiClient(
                 "mcp" -> {
                     val payload = json.optJSONObject("payload") ?: return
                     val activeSid = sessionId
-                    // Run MCP tools off OkHttp's reader thread so slow HTTP calls never drop the socket.
                     mcpExecutor.execute {
                         try {
                             val rpcResponse = XiaozhiMcpHandler.handleRpc(payload) { toolName, args ->
                                 onExecuteMcpTool(toolName, args)
                             }
-                            if (rpcResponse != null && webSocket === ws) {
+                            if (rpcResponse != null && synchronized(socketLock) { webSocket === ws }) {
                                 val reply = JSONObject().apply {
                                     if (activeSid.isNotBlank()) put("session_id", activeSid)
                                     put("type", "mcp")
@@ -533,6 +622,8 @@ class XiaozhiClient(
 
         playbackThread = Thread {
             var track: AudioTrack? = null
+            var isTrackPlaying = false
+            var idlePolls = 0
             try {
                 val minBuf = AudioTrack.getMinBufferSize(
                     sampleRate,
@@ -563,10 +654,30 @@ class XiaozhiClient(
                     .setBufferSizeInBytes(bufSize)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-                track.play()
 
                 while (isPlaybackRunning.get()) {
-                    val packet = audioQueue.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                    val packet = audioQueue.poll(150, TimeUnit.MILLISECONDS)
+                    if (packet == null) {
+                        if (isTrackPlaying) {
+                            idlePolls++
+                            // Pause AudioTrack after ~750ms of silence so YouTube/Spotify audio stays clean.
+                            if (idlePolls >= 5) {
+                                try {
+                                    track.pause()
+                                    track.flush()
+                                } catch (_: Exception) {
+                                }
+                                isTrackPlaying = false
+                                idlePolls = 0
+                            }
+                        }
+                        continue
+                    }
+                    idlePolls = 0
+                    if (!isTrackPlaying) {
+                        track.play()
+                        isTrackPlaying = true
+                    }
                     try {
                         val decodedSamples = decoder.decode(packet, 0, packet.size, pcmOut, 0, maxSamples, false)
                         if (decodedSamples > 0) {
@@ -580,6 +691,8 @@ class XiaozhiClient(
                 Log.e(TAG, "Audio playback init failed: ${e.message}")
             } finally {
                 try {
+                    track?.pause()
+                    track?.flush()
                     track?.stop()
                     track?.release()
                 } catch (_: Exception) {

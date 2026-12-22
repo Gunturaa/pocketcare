@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,12 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.data.VoiceMessage
 import com.gunturaa.pocketcare.data.XiaozhiState
 import com.gunturaa.pocketcare.ui.PocketUiState
@@ -47,7 +44,6 @@ import com.gunturaa.pocketcare.ui.components.MonoValueText
 import com.gunturaa.pocketcare.ui.components.PocketCard
 import com.gunturaa.pocketcare.ui.components.PrimaryActionButton
 import com.gunturaa.pocketcare.ui.components.SecondaryActionButton
-import com.gunturaa.pocketcare.ui.components.SectionHeader
 import com.gunturaa.pocketcare.ui.components.StampKind
 import com.gunturaa.pocketcare.ui.components.StateNoticeCard
 import com.gunturaa.pocketcare.ui.components.StatusTag
@@ -55,12 +51,10 @@ import com.gunturaa.pocketcare.ui.components.XiaozhiMascot
 import com.gunturaa.pocketcare.ui.theme.LocalPocketColors
 
 private val QUICK_PROMPTS = listOf(
-    "Rekap pengeluaran hari ini",
     "Putar lagu lofi",
+    "Rekap hari ini",
     "Cek laptop",
-    "Screenshot laptop",
-    "Timer 15 menit",
-    "Boss Key"
+    "Timer 10 menit"
 )
 
 @Composable
@@ -75,7 +69,8 @@ fun VoiceScreen(
     onOpenXiaozhiConsole: () -> Unit,
     onSubmitPrompt: (String) -> Unit,
     onClearHistory: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onPinWidget: () -> Unit
 ) {
     val colors = LocalPocketColors.current
     var draftText by remember { mutableStateOf("") }
@@ -84,12 +79,12 @@ fun VoiceScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Centerpiece Animated Xiaozhi Character Stage
+            // Ultra-clean Animated Xiaozhi Stage
             item {
-                PocketCard(radius = 24.dp, padding = 20.dp) {
+                PocketCard(radius = 26.dp, padding = 22.dp) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -109,45 +104,44 @@ fun VoiceScreen(
                                     XiaozhiState.DISCONNECTED -> StampKind.NEUTRAL
                                 }
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (state.xiaozhiEmotion.isNotBlank()) {
-                                    StatusTag(label = state.xiaozhiEmotion, kind = StampKind.NEUTRAL)
-                                }
-                                StatusTag(
-                                    label = if (state.linuxConfig.isConfigured) "Linux Siap" else "10 MCP",
-                                    kind = if (state.linuxConfig.isConfigured) StampKind.SUCCESS else StampKind.NEUTRAL
-                                )
-                            }
+                            Text(
+                                text = "Pasang Widget",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onPinWidget)
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
                         }
 
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
 
-                        // Interactive living droplet mascot: tap directly to act!
                         XiaozhiMascot(
                             state = xzState,
                             emotion = state.xiaozhiEmotion,
-                            size = 124.dp,
+                            size = 136.dp,
                             onClick = {
                                 when (xzState) {
                                     XiaozhiState.DISCONNECTED, XiaozhiState.AWAITING_ACTIVATION -> onConnectXiaozhi()
                                     XiaozhiState.READY -> onStartListening()
                                     XiaozhiState.LISTENING -> onStopListening()
-                                    XiaozhiState.SPEAKING -> onAbortSpeaking()
+                                    XiaozhiState.SPEAKING -> onStartListening()
                                     else -> {}
                                 }
                             }
                         )
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
 
                         val stageTitle = when (xzState) {
-                            XiaozhiState.DISCONNECTED -> "Ketuk aku untuk mulai."
-                            XiaozhiState.CHECKING_OTA -> "Memeriksa Xiaozhi OTA..."
+                            XiaozhiState.DISCONNECTED -> "Ketuk untuk mulai."
+                            XiaozhiState.CHECKING_OTA -> "Menyiapkan..."
                             XiaozhiState.AWAITING_ACTIVATION -> "Masukkan kode 6 digit."
-                            XiaozhiState.CONNECTING -> "Menyambung ke Xiaozhi..."
-                            XiaozhiState.READY -> "Xiaozhi siap bicara."
-                            XiaozhiState.LISTENING -> "Aku mendengarkan..."
-                            XiaozhiState.SPEAKING -> "Xiaozhi menjawab..."
+                            XiaozhiState.CONNECTING -> "Menyambung..."
+                            XiaozhiState.READY -> "Siap bicara."
+                            XiaozhiState.LISTENING -> "Mendengarkan..."
+                            XiaozhiState.SPEAKING -> "Menjawab..."
                         }
                         Text(
                             text = stageTitle,
@@ -155,33 +149,16 @@ fun VoiceScreen(
                             color = colors.textPrimary,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "ID ${state.xiaozhiConfig.deviceId}",
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary
-                        )
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(18.dp))
 
                         when (xzState) {
                             XiaozhiState.DISCONNECTED, XiaozhiState.AWAITING_ACTIVATION -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    PrimaryActionButton(
-                                        text = "Hubungkan Xiaozhi",
-                                        onClick = onConnectXiaozhi,
-                                        modifier = Modifier.weight(1.3f)
-                                    )
-                                    SecondaryActionButton(
-                                        text = "xiaozhi.me",
-                                        onClick = onOpenXiaozhiConsole,
-                                        modifier = Modifier.weight(0.9f)
-                                    )
-                                }
+                                PrimaryActionButton(
+                                    text = "Hubungkan Xiaozhi",
+                                    onClick = onConnectXiaozhi,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                             XiaozhiState.CHECKING_OTA, XiaozhiState.CONNECTING -> {
                                 Row(
@@ -189,7 +166,7 @@ fun VoiceScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     PrimaryActionButton(
-                                        text = "${xzState.label}...",
+                                        text = "Menyambung...",
                                         onClick = {},
                                         enabled = false,
                                         modifier = Modifier.weight(1.3f)
@@ -209,24 +186,18 @@ fun VoiceScreen(
                                     PrimaryActionButton(
                                         text = "Mulai Bicara",
                                         onClick = onStartListening,
-                                        modifier = Modifier.weight(1.3f)
+                                        modifier = Modifier.weight(1.35f)
                                     )
                                     SecondaryActionButton(
-                                        text = if (state.autoListenEnabled) "Auto: ON" else "Auto: OFF",
+                                        text = if (state.autoListenEnabled) "Auto ON" else "Auto OFF",
                                         onClick = onToggleAutoListen,
-                                        modifier = Modifier.weight(0.9f)
+                                        modifier = Modifier.weight(0.85f)
                                     )
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                SecondaryActionButton(
-                                    text = "Putuskan Sesi",
-                                    onClick = onDisconnectXiaozhi,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
                             }
                             XiaozhiState.LISTENING -> {
                                 PrimaryActionButton(
-                                    text = "Selesai Bicara (Kirim)",
+                                    text = "Selesai Bicara",
                                     onClick = onStopListening,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -237,15 +208,15 @@ fun VoiceScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     SecondaryActionButton(
-                                        text = "Potong Suara",
+                                        text = "Potong",
                                         onClick = onAbortSpeaking,
                                         danger = true,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(0.85f)
                                     )
                                     PrimaryActionButton(
                                         text = "Bicara Lagi",
                                         onClick = onStartListening,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1.35f)
                                     )
                                 }
                             }
@@ -254,7 +225,7 @@ fun VoiceScreen(
                 }
             }
 
-            // Stark Inverted 6-Digit Activation Card
+            // 6-Digit Activation Card (only visible on first-time pairing)
             if (state.xiaozhiActivationCode != null) {
                 item {
                     PocketCard(radius = 22.dp, padding = 18.dp, inverted = true) {
@@ -269,25 +240,19 @@ fun VoiceScreen(
                             fontSizeSp = 32,
                             color = colors.onInvertedPrimary
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Masukkan 6 digit di atas pada xiaozhi.me (Add Device), lalu kembali dan ketuk Sudah, Sambung.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onInvertedSecondary
-                        )
                         Spacer(Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             SecondaryActionButton(
-                                text = "Buka xiaozhi.me",
+                                text = "xiaozhi.me",
                                 onInverted = true,
                                 onClick = onOpenXiaozhiConsole,
                                 modifier = Modifier.weight(1f)
                             )
                             PrimaryActionButton(
-                                text = "Sudah, Sambung",
+                                text = "Sambung",
                                 onInverted = true,
                                 onClick = onConnectXiaozhi,
                                 modifier = Modifier.weight(1f)
@@ -300,16 +265,16 @@ fun VoiceScreen(
             if (state.xiaozhiError != null) {
                 item {
                     StateNoticeCard(
-                        title = "Koneksi Xiaozhi terputus",
+                        title = "Koneksi terputus",
                         description = state.xiaozhiError,
                         isError = true,
-                        actionLabel = "Coba Sambung Lagi",
+                        actionLabel = "Sambung Lagi",
                         onAction = onConnectXiaozhi
                     )
                 }
             }
 
-            // Quick pill commands
+            // 4 Clean Quick Prompts
             item {
                 Row(
                     modifier = Modifier
@@ -327,60 +292,64 @@ fun VoiceScreen(
                 }
             }
 
-            item {
-                SectionHeader(
-                    title = "Percakapan",
-                    trailing = "${state.voiceMessages.size}"
-                )
-            }
-
             if (state.isVoiceProcessing) {
                 item {
                     StateNoticeCard(
-                        title = "Menjalankan perintah",
-                        description = "Menghubungi perangkat, Google Sheets, atau Linux Mint Agent.",
+                        title = "Memproses perintah",
+                        description = "Mohon tunggu sebentar.",
                         isLoading = true
                     )
                 }
             }
 
-            if (state.voiceMessages.isEmpty()) {
-                item {
-                    StateNoticeCard(
-                        title = "Mulai ngobrol dengan Xiaozhi",
-                        description = "Ketuk karakter Xiaozhi di atas untuk tersambung ke xiaozhi.me. Semua 10 tool MCP (musik, RAM, Sheets, alarm, clipboard, screenshot, slide, boss key) langsung aktif.",
-                        actionLabel = "Atur Server & Linux",
-                        onAction = onOpenSettings
-                    )
-                }
-            } else {
+            if (state.voiceMessages.isNotEmpty()) {
                 items(state.voiceMessages, key = { it.id }) { msg ->
                     VoiceMessageBubble(msg = msg)
                 }
                 item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SecondaryActionButton(
+                            text = "Hapus Chat",
+                            onClick = onClearHistory,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (xzState != XiaozhiState.DISCONNECTED) {
+                            SecondaryActionButton(
+                                text = "Putuskan",
+                                onClick = onDisconnectXiaozhi,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            } else if (xzState != XiaozhiState.DISCONNECTED) {
+                item {
                     SecondaryActionButton(
-                        text = "Bersihkan Riwayat",
-                        onClick = onClearHistory,
+                        text = "Putuskan Sesi",
+                        onClick = onDisconnectXiaozhi,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
 
-        // Clean pill-style bottom input bar (like reference screenshot)
+        // Clean Pill Input Bar
         Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
             HorizontalDivider(color = colors.border, thickness = 1.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(
                     value = draftText,
                     onValueChange = { draftText = it },
-                    placeholder = { Text("Tulis sesuatu ke Xiaozhi...") },
+                    placeholder = { Text("Tulis pesan ke Xiaozhi...") },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -417,7 +386,7 @@ private fun QuickVoicePill(label: String, enabled: Boolean, onClick: () -> Unit)
             .background(colors.surfaceVariant)
             .border(1.dp, colors.border, RoundedCornerShape(22.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -432,40 +401,16 @@ private fun QuickVoicePill(label: String, enabled: Boolean, onClick: () -> Unit)
 private fun VoiceMessageBubble(msg: VoiceMessage) {
     val colors = LocalPocketColors.current
     PocketCard(
-        radius = 18.dp,
-        padding = 14.dp,
+        radius = 20.dp,
+        padding = 16.dp,
         inverted = !msg.isUser
     ) {
-        val primaryFg = if (msg.isUser) colors.textPrimary else colors.onInvertedPrimary
-        val secondaryFg = if (msg.isUser) colors.textSecondary else colors.onInvertedSecondary
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (msg.isUser) "Kamu" else "Xiaozhi",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = primaryFg
-                )
-                if (msg.actionTag != null) {
-                    StatusTag(label = msg.actionTag, kind = StampKind.SUCCESS)
-                }
-            }
-            Text(
-                text = ByteFormatter.formatShortTime(msg.timestamp),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryFg
-            )
-        }
-        Spacer(Modifier.height(6.dp))
+        val fg = if (msg.isUser) colors.textPrimary else colors.onInvertedPrimary
         Text(
             text = msg.text,
             style = MaterialTheme.typography.bodyMedium,
-            color = primaryFg
+            fontWeight = if (msg.isUser) FontWeight.Medium else FontWeight.Normal,
+            color = fg
         )
     }
 }
