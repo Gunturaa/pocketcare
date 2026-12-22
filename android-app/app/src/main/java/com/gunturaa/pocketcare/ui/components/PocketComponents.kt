@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,8 +21,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -170,32 +174,28 @@ fun PrimaryActionButton(
     onInverted: Boolean = false
 ) {
     val colors = LocalPocketColors.current
-    val bg = when {
-        !enabled -> colors.surfaceVariant
-        onInverted -> colors.onInvertedPrimary
-        else -> colors.accent
-    }
-    val fg = when {
-        !enabled -> colors.textSecondary
-        onInverted -> colors.invertedSurface
-        else -> colors.onAccent
-    }
+    val bg = if (onInverted) colors.onInvertedPrimary else colors.accent
+    val fg = if (onInverted) colors.invertedSurface else colors.onAccent
 
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = bg,
+            contentColor = fg,
+            disabledContainerColor = colors.surfaceVariant,
+            disabledContentColor = colors.textSecondary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Text(
             text = text,
-            color = fg,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp
+            fontSize = 14.sp
         )
     }
 }
@@ -211,35 +211,36 @@ fun SecondaryActionButton(
 ) {
     val colors = LocalPocketColors.current
     val bg = when {
-        !enabled -> colors.surfaceVariant
         danger -> colors.dangerBg
         onInverted -> colors.onInvertedPrimary.copy(alpha = 0.14f)
         else -> colors.surfaceVariant
     }
     val fg = when {
-        !enabled -> colors.textSecondary
         danger -> colors.danger
         onInverted -> colors.onInvertedPrimary
         else -> colors.textPrimary
     }
     val borderColor = if (onInverted) colors.onInvertedPrimary.copy(alpha = 0.25f) else colors.border
 
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, borderColor),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = bg,
+            contentColor = fg,
+            disabledContainerColor = colors.surfaceVariant,
+            disabledContentColor = colors.textSecondary
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
             text = text,
-            color = fg,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp
+            fontSize = 14.sp
         )
     }
 }

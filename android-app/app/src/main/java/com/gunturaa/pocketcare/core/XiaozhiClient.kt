@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.SystemClock
 import android.util.Log
 import com.gunturaa.pocketcare.data.XiaozhiConfig
 import com.gunturaa.pocketcare.data.XiaozhiState
@@ -26,17 +27,18 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Native Xiaozhi AI WebSocket + Pure-Java Opus Audio + Device-Side MCP Client.
  *
- * Key audio & UX guarantees:
- * - Uses VOICE_RECOGNITION / MIC (never VOICE_COMMUNICATION) so Android stays in normal media mode
- *   and never mutes YouTube/Spotify audio.
- * - Automatically pauses AudioTrack when idle so external music apps have clean audio output.
- * - Immediately stops recording when server starts TTS so "Mulai Bicara" and "Bicara Lagi" never
- *   get stuck behind a stale isRecording flag.
- * - Runs recorder start/stop and MCP tools off the UI and OkHttp reader threads.
+ * v1.5.1 fixes:
+ * - Session-scoped recording ID prevents stale recordThread finally blocks from killing new recordings.
+ * - Grace window after user-initiated startListening ignores in-flight TTS frames from prior turn so
+ *   "Bicara Lagi" never snaps back to SPEAKING.
+ * - Full AudioSource fallback chain (VOICE_RECOGNITION -> MIC -> DEFAULT -> VOICE_COMMUNICATION) so
+ *   both physical Android phones and Waydroid initialize cleanly.
+ * - Checks ws.send() return value and auto-reconnects on dead sockets instead of silently dropping taps.
  */
 class XiaozhiClient(
     private val onStateChanged: (XiaozhiState) -> Unit,
@@ -88,6 +90,9 @@ class XiaozhiClient(
 
     private val recordLock = Any()
     private val isRecording = AtomicBoolean(false)
+    private val recordingSessionCounter = AtomicLong(0L)
+    private val listenStartedAtMs = AtomicLong(0L)
+    private val dropIncomingAudioUntilMs = AtomicLong(0L)
 
     @Volatile
     private var activeRecorder: AudioRecord? = null
@@ -106,8 +111,6 @@ class XiaozhiClient(
     private var serverFrameDurationMs: Int = 60
 
     fun isConnected(): Boolean = synchronized(socketLock) { webSocket != null } && isHelloCompleted.get()
-
-    fun isRecordingNow(): Boolean = isRecording.get()
 
     fun connect(
         config: XiaozhiConfig,
@@ -171,6 +174,7 @@ class XiaozhiClient(
 
             override fun onMessage(ws: WebSocket, bytes: ByteString) {
                 if (!synchronized(socketLock) { ws === webSocket }) return
+                if (SystemClock.elapsedRealtime() < dropIncomingAudioUntilMs.get()) return
                 val packet = bytes.toByteArray()
                 if (packet.isNotEmpty() && !audioQueue.offer(packet)) {
                     audioQueue.poll()
@@ -291,6 +295,7 @@ class XiaozhiClient(
 
     fun prepareForExternalMedia() {
         audioQueue.clear()
+        dropIncomingAudioUntilMs.set(SystemClock.elapsedRealtime() + 600L)
         stopListening(sendStopEvent = false)
         abortSpeaking()
     }
@@ -325,11 +330,12 @@ class XiaozhiClient(
             return
         }
 
-        // Always cleanly tear down any lingering recorder so Mulai Bicara / Bicara Lagi never gets stuck.
-        if (isRecording.get() || recordThread?.isAlive == true) {
-            stopListeningSync(sendStopEvent = false)
-        }
+        // Wait cleanly for any previous recorder to release hardware mic before opening a new one.
+        stopListeningSync(sendStopEvent = false)
 
+        val now = SystemClock.elapsedRealtime()
+        listenStartedAtMs.set(now)
+        dropIncomingAudioUntilMs.set(now + 450L)
         audioQueue.clear()
         sendAbortToServer(ws)
 
@@ -339,31 +345,46 @@ class XiaozhiClient(
             put("state", "start")
             put("mode", if (autoListenEnabled) "auto" else "manual")
         }
-        ws.send(startMsg.toString())
+        val sent = ws.send(startMsg.toString())
+        if (!sent) {
+            Log.w(TAG, "ws.send(listen/start) returned false; reconnecting immediately.")
+            val cfg = lastConfig
+            if (cfg != null && cfg.wsUrl.isNotBlank()) {
+                connect(cfg, startListeningOnReady = true)
+            } else {
+                onError("Koneksi ke Xiaozhi terputus. Ketuk Hubungkan lagi.")
+            }
+            return
+        }
+
+        val mySessionId = recordingSessionCounter.incrementAndGet()
+        isRecording.set(true)
         onStateChanged(XiaozhiState.LISTENING)
 
+        val minBuf = AudioRecord.getMinBufferSize(
+            CAPTURE_SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        val frameSamples = CAPTURE_SAMPLE_RATE * CAPTURE_FRAME_MS / 1000
+        val bufferBytes = maxOf(minBuf, frameSamples * 4)
+
+        val recorder = createAudioRecorder(bufferBytes)
+        if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+            if (recordingSessionCounter.get() == mySessionId) {
+                isRecording.set(false)
+            }
+            if (isHelloCompleted.get()) {
+                onStateChanged(XiaozhiState.READY)
+            }
+            onError("Mikrofon tidak bisa dibuka. Pastikan izin mikrofon aktif dan tidak dipakai aplikasi lain.")
+            return
+        }
+
         synchronized(recordLock) {
-            isRecording.set(true)
+            activeRecorder = recorder
             recordThread = Thread {
-                var recorder: AudioRecord? = null
                 try {
-                    val minBuf = AudioRecord.getMinBufferSize(
-                        CAPTURE_SAMPLE_RATE,
-                        AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT
-                    )
-                    val frameSamples = CAPTURE_SAMPLE_RATE * CAPTURE_FRAME_MS / 1000
-                    val bufferBytes = maxOf(minBuf, frameSamples * 4)
-
-                    recorder = createAudioRecorder(bufferBytes)
-                    if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
-                        onError("Mikrofon tidak dapat diinisialisasi. Pastikan izin mikrofon aktif.")
-                        isRecording.set(false)
-                        if (isHelloCompleted.get()) onStateChanged(XiaozhiState.READY)
-                        return@Thread
-                    }
-                    activeRecorder = recorder
-
                     val encoder = OpusEncoder(CAPTURE_SAMPLE_RATE, 1, OpusApplication.OPUS_APPLICATION_VOIP).apply {
                         bitrate = 24000
                     }
@@ -371,14 +392,14 @@ class XiaozhiClient(
                     val opusOut = ByteArray(1275)
 
                     recorder.startRecording()
-                    while (isRecording.get() && synchronized(socketLock) { webSocket === ws }) {
+                    while (isRecording.get() && recordingSessionCounter.get() == mySessionId && synchronized(socketLock) { webSocket === ws }) {
                         var offset = 0
-                        while (offset < frameSamples && isRecording.get()) {
+                        while (offset < frameSamples && isRecording.get() && recordingSessionCounter.get() == mySessionId) {
                             val read = recorder.read(pcmFrame, offset, frameSamples - offset)
                             if (read <= 0) break
                             offset += read
                         }
-                        if (offset == frameSamples && isRecording.get() && synchronized(socketLock) { webSocket === ws }) {
+                        if (offset == frameSamples && isRecording.get() && recordingSessionCounter.get() == mySessionId && synchronized(socketLock) { webSocket === ws }) {
                             val encodedLen = encoder.encode(pcmFrame, 0, frameSamples, opusOut, 0, opusOut.size)
                             if (encodedLen > 0) {
                                 ws.send(opusOut.toByteString(0, encodedLen))
@@ -386,23 +407,28 @@ class XiaozhiClient(
                         }
                     }
                 } catch (e: Exception) {
-                    if (isRecording.get()) {
-                        onError("Gagal streaming suara: ${e.message ?: e.javaClass.simpleName}")
+                    if (isRecording.get() && recordingSessionCounter.get() == mySessionId) {
+                        onError("Gagal merekam suara: ${e.message ?: e.javaClass.simpleName}")
                     }
                 } finally {
-                    isRecording.set(false)
-                    activeRecorder = null
+                    // Only touch shared flags if this thread still owns the current recording session.
+                    if (recordingSessionCounter.get() == mySessionId) {
+                        isRecording.set(false)
+                        if (activeRecorder === recorder) {
+                            activeRecorder = null
+                        }
+                    }
                     try {
-                        recorder?.stop()
+                        recorder.stop()
                     } catch (_: Exception) {
                     }
                     try {
-                        recorder?.release()
+                        recorder.release()
                     } catch (_: Exception) {
                     }
                 }
             }.apply {
-                name = "PocketCare-Xiaozhi-Mic"
+                name = "PocketCare-Xiaozhi-Mic-$mySessionId"
                 start()
             }
         }
@@ -410,10 +436,13 @@ class XiaozhiClient(
 
     @SuppressLint("MissingPermission")
     private fun createAudioRecorder(bufferBytes: Int): AudioRecord? {
-        // VOICE_RECOGNITION and MIC keep Android in normal media audio mode so YouTube/Spotify audio plays cleanly.
+        // Prefer VOICE_RECOGNITION/MIC so Android keeps normal media audio for YouTube,
+        // with DEFAULT and VOICE_COMMUNICATION as reliable fallbacks (including Waydroid).
         val sources = intArrayOf(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.DEFAULT,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION
         )
         for (src in sources) {
             try {
@@ -425,10 +454,12 @@ class XiaozhiClient(
                     bufferBytes
                 )
                 if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                    Log.d(TAG, "AudioRecord initialized with source=$src")
                     return rec
                 }
                 rec.release()
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "AudioRecord source=$src failed: ${e.message}")
             }
         }
         return null
@@ -441,8 +472,10 @@ class XiaozhiClient(
     }
 
     private fun stopListeningSync(sendStopEvent: Boolean) {
-        val wasRecording = isRecording.getAndSet(false)
+        recordingSessionCounter.incrementAndGet()
+        isRecording.set(false)
         val rec = activeRecorder
+        activeRecorder = null
         if (rec != null) {
             try {
                 rec.stop()
@@ -456,12 +489,12 @@ class XiaozhiClient(
         }
         if (thread != null && thread !== Thread.currentThread()) {
             try {
-                thread.join(350)
+                thread.join(800)
             } catch (_: Exception) {
             }
         }
 
-        if (sendStopEvent && wasRecording) {
+        if (sendStopEvent) {
             val stopMsg = JSONObject().apply {
                 if (sessionId.isNotBlank()) put("session_id", sessionId)
                 put("type", "listen")
@@ -496,11 +529,17 @@ class XiaozhiClient(
             put("text", text)
             put("source", "text")
         }
-        ws.send(msg.toString())
+        if (!ws.send(msg.toString())) {
+            val cfg = lastConfig
+            if (cfg != null && cfg.wsUrl.isNotBlank()) {
+                connect(cfg, sendTextOnReady = text)
+            }
+        }
     }
 
     fun abortSpeaking() {
         audioQueue.clear()
+        dropIncomingAudioUntilMs.set(SystemClock.elapsedRealtime() + 450L)
         stopListening(sendStopEvent = false)
         val ws = synchronized(socketLock) { webSocket } ?: return
         sendAbortToServer(ws)
@@ -552,15 +591,20 @@ class XiaozhiClient(
                 }
                 "tts" -> {
                     val state = json.optString("state", "")
+                    val msSinceListenStart = SystemClock.elapsedRealtime() - listenStartedAtMs.get()
+                    val inInterruptGrace = isRecording.get() && msSinceListenStart < INTERRUPT_GRACE_MS
+
                     when (state) {
                         "start" -> {
-                            // Server started replying: always stop mic so isRecording never blocks future taps.
+                            // Ignore late TTS frames from the previous turn right after tapping "Bicara Lagi".
+                            if (inInterruptGrace) return
                             if (isRecording.get()) {
                                 stopListening(sendStopEvent = false)
                             }
                             onStateChanged(XiaozhiState.SPEAKING)
                         }
                         "sentence_start" -> {
+                            if (inInterruptGrace) return
                             if (isRecording.get()) {
                                 stopListening(sendStopEvent = false)
                             }
@@ -660,7 +704,6 @@ class XiaozhiClient(
                     if (packet == null) {
                         if (isTrackPlaying) {
                             idlePolls++
-                            // Pause AudioTrack after ~750ms of silence so YouTube/Spotify audio stays clean.
                             if (idlePolls >= 5) {
                                 try {
                                     track.pause()
@@ -718,6 +761,7 @@ class XiaozhiClient(
         private const val TAG = "PocketCareXiaozhi"
         private const val CAPTURE_SAMPLE_RATE = 16000
         private const val CAPTURE_FRAME_MS = 60
+        private const val INTERRUPT_GRACE_MS = 1200L
         private const val MAX_RECONNECT_ATTEMPTS = 5
         private val RECONNECT_DELAYS_MS = longArrayOf(1200L, 2500L, 4000L, 6000L, 8000L)
     }

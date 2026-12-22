@@ -84,7 +84,17 @@ class MainActivity : ComponentActivity() {
         if (granted) {
             viewModel.startXiaozhiListening()
         } else {
-            viewModel.showSnackbar("Izin mikrofon diperlukan agar Xiaozhi bisa mendengarkan.")
+            viewModel.showSnackbar("Izin mikrofon ditolak. Aktifkan Mikrofon di Info Aplikasi.")
+            if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                    )
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 

@@ -76,7 +76,9 @@ object XiaozhiSessionManager {
                     _snapshot.update {
                         it.copy(
                             state = nextState,
-                            error = if (nextState == XiaozhiState.READY || nextState == XiaozhiState.CONNECTING || nextState == XiaozhiState.LISTENING) null else it.error,
+                            // Clear errors only when actively starting a new connection or recording,
+                            // never on READY fallback so mic initialization errors remain visible.
+                            error = if (nextState == XiaozhiState.CONNECTING || nextState == XiaozhiState.LISTENING) null else it.error,
                             activationCode = if (nextState == XiaozhiState.READY) null else it.activationCode
                         )
                     }

@@ -114,17 +114,20 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         XiaozhiSessionManager.onDataChanged = { refreshAll() }
         viewModelScope.launch {
             XiaozhiSessionManager.snapshot.collect { snap ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { prev ->
+                    val newErr = snap.error
+                    val showErrToast = newErr != null && newErr != prev.xiaozhiError
+                    prev.copy(
                         xiaozhiConfig = snap.config,
                         xiaozhiState = snap.state,
                         xiaozhiEmotion = snap.emotion,
                         autoListenEnabled = snap.autoListenEnabled,
                         xiaozhiActivationCode = snap.activationCode,
                         xiaozhiActivationMessage = snap.activationMessage,
-                        xiaozhiError = snap.error,
+                        xiaozhiError = newErr,
                         voiceMessages = snap.messages,
-                        isVoiceProcessing = snap.isProcessing
+                        isVoiceProcessing = snap.isProcessing,
+                        snackbarMessage = if (showErrToast) newErr else prev.snackbarMessage
                     )
                 }
             }
