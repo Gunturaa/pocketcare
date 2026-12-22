@@ -714,11 +714,17 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             if (xiaozhiClient.isConnected()) {
                 xiaozhiClient.sendTextUtterance(prompt)
             } else {
-                appendVoiceMessage(
-                    isUser = false,
-                    text = "Xiaozhi AI belum terhubung. Ketuk karakter Xiaozhi atau tombol Hubungkan untuk mengobrol dengan Xiaozhi asli.",
-                    actionTag = "Info"
-                )
+                val cfg = prefs.getXiaozhiConfig()
+                if (cfg.wsUrl.isNotBlank()) {
+                    xiaozhiClient.autoListenEnabled = _uiState.value.autoListenEnabled
+                    xiaozhiClient.connect(cfg, sendTextOnReady = prompt)
+                } else {
+                    appendVoiceMessage(
+                        isUser = false,
+                        text = "Xiaozhi AI belum terhubung. Ketuk karakter Xiaozhi atau tombol Hubungkan untuk mengobrol dengan Xiaozhi asli.",
+                        actionTag = "Info"
+                    )
+                }
             }
             return
         }

@@ -6,8 +6,12 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.util.Log
 import com.gunturaa.pocketcare.data.XiaozhiConfig
 import com.gunturaa.pocketcare.data.XiaozhiState
+import io.github.jaredmdobson.concentus.OpusApplication
+import io.github.jaredmdobson.concentus.OpusDecoder
+import io.github.jaredmdobson.concentus.OpusEncoder
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -15,16 +19,14 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
-import io.github.jaredmdobson.concentus.OpusApplication
-import io.github.jaredmdobson.concentus.OpusDecoder
-import io.github.jaredmdobson.concentus.OpusEncoder
 import org.json.JSONObject
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Native Xiaozhi AI WebSocket + Pure-Java Opus Audio + Device-Side MCP Client.
- * Turns an Android phone directly into a Xiaozhi voice client without ESP32 hardware.
+ * Uses a dedicated audio playback queue thread so AudioTrack.write never blocks OkHttp ping/pong.
  */
 class XiaozhiClient(
     private val onStateChanged: (XiaozhiState) -> Unit,
@@ -36,11 +38,14 @@ class XiaozhiClient(
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(25, TimeUnit.SECONDS)
+        .pingInterval(45, TimeUnit.SECONDS)
         .build()
 
     @Volatile
     private var webSocket: WebSocket? = null
+
+    @Volatile
+    private var lastConfig: XiaozhiConfig? = null
 
     @Volatile
     private var sessionId: String = ""
@@ -48,19 +53,37 @@ class XiaozhiClient(
     @Volatile
     var autoListenEnabled: Boolean = false
 
+    @Volatile
+    private var pendingStartListeningAfterHello: Boolean = false
+
+    @Volatile
+    private var pendingTextAfterHello: String? = null
+
     private val isRecording = AtomicBoolean(false)
     private var recordThread: Thread? = null
 
+    private val audioQueue = LinkedBlockingQueue<ByteArray>(256)
+    private val isPlaybackRunning = AtomicBoolean(false)
+    private var playbackThread: Thread? = null
+
+    @Volatile
     private var serverSampleRate: Int = 24000
+
+    @Volatile
     private var serverFrameDurationMs: Int = 60
-    private var opusDecoder: OpusDecoder? = null
-    private var audioTrack: AudioTrack? = null
-    private val playbackLock = Any()
 
     fun isConnected(): Boolean = webSocket != null
 
-    fun connect(config: XiaozhiConfig) {
-        disconnect()
+    fun connect(
+        config: XiaozhiConfig,
+        startListeningOnReady: Boolean = false,
+        sendTextOnReady: String? = null
+    ) {
+        disconnect(silent = true)
+        lastConfig = config
+        pendingStartListeningAfterHello = startListeningOnReady
+        pendingTextAfterHello = sendTextOnReady
+
         val targetUrl = config.wsUrl.ifBlank { XiaozhiOtaClient.DEFAULT_WS_URL }
         onStateChanged(XiaozhiState.CONNECTING)
 
@@ -75,6 +98,7 @@ class XiaozhiClient(
 
         webSocket = http.newWebSocket(builder.build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                Log.d(TAG, "WebSocket opened: $targetUrl")
                 val hello = JSONObject().apply {
                     put("type", "hello")
                     put("version", 1)
@@ -98,43 +122,70 @@ class XiaozhiClient(
             }
 
             override fun onMessage(ws: WebSocket, bytes: ByteString) {
-                playOpusPacket(bytes.toByteArray())
+                // Non-blocking enqueue so OkHttp's reader thread stays responsive for pong/JSON.
+                val packet = bytes.toByteArray()
+                if (packet.isNotEmpty() && !audioQueue.offer(packet)) {
+                    audioQueue.poll()
+                    audioQueue.offer(packet)
+                }
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                stopAudioResources()
+                Log.w(TAG, "WebSocket failure: ${t.message}")
+                stopListening(sendStopEvent = false)
+                stopPlaybackThread()
                 webSocket = null
                 onStateChanged(XiaozhiState.DISCONNECTED)
-                val codeInfo = response?.code?.let { " (HTTP $it)" } ?: ""
-                onError("Koneksi Xiaozhi terputus$codeInfo: ${t.message ?: t.javaClass.simpleName}")
+                val msg = t.message.orEmpty()
+                val isIdleDrop = msg.contains("pong", ignoreCase = true) ||
+                    msg.contains("EOF", ignoreCase = true) ||
+                    msg.contains("reset", ignoreCase = true)
+                if (isIdleDrop) {
+                    onError("Sesi Xiaozhi masuk mode istirahat. Ketuk Mulai Bicara atau Hubungkan untuk lanjut.")
+                } else {
+                    val codeInfo = response?.code?.let { " (HTTP $it)" } ?: ""
+                    onError("Koneksi Xiaozhi terputus$codeInfo: ${msg.ifBlank { t.javaClass.simpleName }}")
+                }
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                stopAudioResources()
+                Log.d(TAG, "WebSocket closed ($code): $reason")
+                stopListening(sendStopEvent = false)
+                stopPlaybackThread()
                 webSocket = null
                 onStateChanged(XiaozhiState.DISCONNECTED)
             }
         })
     }
 
-    fun disconnect() {
+    fun disconnect(silent: Boolean = false) {
+        pendingStartListeningAfterHello = false
+        pendingTextAfterHello = null
         stopListening(sendStopEvent = false)
-        stopAudioResources()
+        stopPlaybackThread()
         webSocket?.close(1000, "User disconnected")
         webSocket = null
         sessionId = ""
-        onStateChanged(XiaozhiState.DISCONNECTED)
+        if (!silent) {
+            onStateChanged(XiaozhiState.DISCONNECTED)
+        }
     }
 
     @SuppressLint("MissingPermission")
     fun startListening() {
-        val ws = webSocket ?: run {
-            onError("Xiaozhi belum terhubung. Tekan HUBUNGKAN XIAOZHI terlebih dahulu.")
+        val ws = webSocket
+        if (ws == null) {
+            val cfg = lastConfig
+            if (cfg != null && cfg.wsUrl.isNotBlank()) {
+                connect(cfg, startListeningOnReady = true)
+            } else {
+                onError("Xiaozhi belum terhubung. Ketuk Hubungkan Xiaozhi terlebih dahulu.")
+            }
             return
         }
         if (isRecording.get()) return
 
-        // Interrupt ongoing TTS playback before listening.
+        audioQueue.clear()
         abortSpeaking()
 
         val startMsg = JSONObject().apply {
@@ -155,7 +206,7 @@ class XiaozhiClient(
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT
                 )
-                val frameSamples = CAPTURE_SAMPLE_RATE * CAPTURE_FRAME_MS / 1000 // 960 samples (60ms)
+                val frameSamples = CAPTURE_SAMPLE_RATE * CAPTURE_FRAME_MS / 1000
                 val bufferBytes = maxOf(minBuf, frameSamples * 4)
 
                 recorder = AudioRecord(
@@ -228,7 +279,15 @@ class XiaozhiClient(
     }
 
     fun sendTextUtterance(text: String) {
-        val ws = webSocket ?: return
+        val ws = webSocket
+        if (ws == null) {
+            val cfg = lastConfig
+            if (cfg != null && cfg.wsUrl.isNotBlank()) {
+                connect(cfg, sendTextOnReady = text)
+            }
+            return
+        }
+        audioQueue.clear()
         abortSpeaking()
         val msg = JSONObject().apply {
             if (sessionId.isNotBlank()) put("session_id", sessionId)
@@ -241,6 +300,7 @@ class XiaozhiClient(
     }
 
     fun abortSpeaking() {
+        audioQueue.clear()
         val ws = webSocket ?: return
         val msg = JSONObject().apply {
             if (sessionId.isNotBlank()) put("session_id", sessionId)
@@ -262,8 +322,20 @@ class XiaozhiClient(
                     val audio = json.optJSONObject("audio_params")
                     serverSampleRate = audio?.optInt("sample_rate", 24000) ?: 24000
                     serverFrameDurationMs = audio?.optInt("frame_duration", 60) ?: 60
-                    initPlayback(serverSampleRate)
+                    Log.d(TAG, "Server hello OK: rate=$serverSampleRate frameMs=$serverFrameDurationMs sid=$sessionId")
+                    startPlaybackThread(serverSampleRate, serverFrameDurationMs)
                     onStateChanged(XiaozhiState.READY)
+
+                    val queuedText = pendingTextAfterHello
+                    pendingTextAfterHello = null
+                    val shouldListen = pendingStartListeningAfterHello
+                    pendingStartListeningAfterHello = false
+
+                    if (!queuedText.isNullOrBlank()) {
+                        sendTextUtterance(queuedText)
+                    } else if (shouldListen) {
+                        startListening()
+                    }
                 }
                 "stt" -> {
                     val text = json.optString("text", "").trim()
@@ -279,7 +351,7 @@ class XiaozhiClient(
                             onStateChanged(XiaozhiState.SPEAKING)
                             val text = json.optString("text", "").trim()
                             if (text.isNotBlank()) {
-                                onTranscript(false, text, "XIAOZHI")
+                                onTranscript(false, text, "Xiaozhi")
                             }
                         }
                         "stop" -> {
@@ -319,82 +391,88 @@ class XiaozhiClient(
                     }
                 }
             }
-        } catch (_: Exception) {
-            // Ignore malformed non-fatal server events.
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed handling server JSON: ${e.message}")
         }
     }
 
-    private fun initPlayback(sampleRate: Int) {
-        synchronized(playbackLock) {
-            releasePlaybackLocked()
-            val minBuf = AudioTrack.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            val frameBytes = (sampleRate * serverFrameDurationMs / 1000) * 2
-            val bufSize = maxOf(minBuf, frameBytes * 4)
+    private fun startPlaybackThread(sampleRate: Int, frameDurationMs: Int) {
+        stopPlaybackThread()
+        audioQueue.clear()
+        isPlaybackRunning.set(true)
 
-            opusDecoder = OpusDecoder(sampleRate, 1)
-            audioTrack = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(bufSize)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-            audioTrack?.play()
-        }
-    }
-
-    private fun playOpusPacket(opusBytes: ByteArray) {
-        if (opusBytes.isEmpty()) return
-        synchronized(playbackLock) {
-            if (opusDecoder == null || audioTrack == null) {
-                initPlayback(serverSampleRate)
-            }
-            val dec = opusDecoder ?: return
-            val track = audioTrack ?: return
+        playbackThread = Thread {
+            var track: AudioTrack? = null
             try {
-                // Allocate max 120ms PCM buffer so 20ms/40ms/60ms server frames all decode safely.
-                val maxSamples = (serverSampleRate * 120) / 1000
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                val frameBytes = (sampleRate * frameDurationMs / 1000) * 2
+                val bufSize = maxOf(minBuf, frameBytes * 4)
+
+                val decoder = OpusDecoder(sampleRate, 1)
+                val maxSamples = (sampleRate * 120) / 1000
                 val pcmOut = ShortArray(maxSamples)
-                val decodedSamples = dec.decode(opusBytes, 0, opusBytes.size, pcmOut, 0, maxSamples, false)
-                if (decodedSamples > 0) {
-                    track.write(pcmOut, 0, decodedSamples)
+
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufSize)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                track.play()
+
+                while (isPlaybackRunning.get()) {
+                    val packet = audioQueue.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                    try {
+                        val decodedSamples = decoder.decode(packet, 0, packet.size, pcmOut, 0, maxSamples, false)
+                        if (decodedSamples > 0) {
+                            track.write(pcmOut, 0, decodedSamples)
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Opus decode error: ${e.message}")
+                    }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio playback init failed: ${e.message}")
+            } finally {
+                try {
+                    track?.stop()
+                    track?.release()
+                } catch (_: Exception) {
+                }
             }
+        }.apply {
+            name = "PocketCare-Xiaozhi-Speaker"
+            start()
         }
     }
 
-    private fun stopAudioResources() {
-        synchronized(playbackLock) {
-            releasePlaybackLocked()
-        }
-    }
-
-    private fun releasePlaybackLocked() {
+    private fun stopPlaybackThread() {
+        isPlaybackRunning.set(false)
+        audioQueue.clear()
         try {
-            audioTrack?.stop()
-            audioTrack?.release()
+            playbackThread?.join(500)
         } catch (_: Exception) {
         }
-        audioTrack = null
-        opusDecoder = null
+        playbackThread = null
     }
 
     companion object {
+        private const val TAG = "PocketCareXiaozhi"
         private const val CAPTURE_SAMPLE_RATE = 16000
         private const val CAPTURE_FRAME_MS = 60
     }
