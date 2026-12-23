@@ -71,6 +71,9 @@ data class PocketUiState(
     val customBgPath: String = "",
     val customBgOpacity: Float = 0.45f,
     val shakeToTalkEnabled: Boolean = true,
+    val biometricLockEnabled: Boolean = false,
+    val biometricLockAppWide: Boolean = false,
+    val isBiometricUnlocked: Boolean = false,
     val nowPlaying: NowPlayingState = NowPlayingState(),
     val telemetry: DeviceTelemetry? = null,
     val permissions: PermissionStatus = PermissionStatus(false, false, false, false, false, false),
@@ -148,6 +151,9 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             customBgPath = prefs.customBgPath,
             customBgOpacity = prefs.customBgOpacity,
             shakeToTalkEnabled = prefs.shakeToTalkEnabled,
+            biometricLockEnabled = prefs.biometricLockEnabled,
+            biometricLockAppWide = prefs.biometricLockAppWide,
+            isBiometricUnlocked = !prefs.biometricLockEnabled,
             cloudConfig = prefs.getCloudConfig(),
             linuxConfig = prefs.getLinuxAgentConfig(),
             xiaozhiConfig = prefs.getXiaozhiConfig(),
@@ -441,6 +447,37 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 shakeToTalkEnabled = next,
                 snackbarMessage = if (next) "Goyang HP untuk bicara Pita aktif." else "Goyang HP dimatikan."
             )
+        }
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        prefs.biometricLockEnabled = enabled
+        _uiState.update {
+            it.copy(
+                biometricLockEnabled = enabled,
+                isBiometricUnlocked = true,
+                snackbarMessage = if (enabled) "Kunci sidik jari / PIN diaktifkan." else "Kunci biometrik dimatikan."
+            )
+        }
+    }
+
+    fun setBiometricLockAppWide(appWide: Boolean) {
+        prefs.biometricLockAppWide = appWide
+        _uiState.update {
+            it.copy(
+                biometricLockAppWide = appWide,
+                snackbarMessage = if (appWide) "Seluruh aplikasi dikunci saat dibuka." else "Kunci biometrik hanya untuk Dompet & Keamanan."
+            )
+        }
+    }
+
+    fun markBiometricUnlocked() {
+        _uiState.update { it.copy(isBiometricUnlocked = true) }
+    }
+
+    fun lockBiometricSession() {
+        if (prefs.biometricLockEnabled) {
+            _uiState.update { it.copy(isBiometricUnlocked = false) }
         }
     }
 

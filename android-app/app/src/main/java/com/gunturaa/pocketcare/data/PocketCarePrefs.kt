@@ -62,6 +62,14 @@ class PocketCarePrefs(context: Context) {
         get() = prefs.getBoolean(KEY_SHAKE_TO_TALK, true)
         set(value) = prefs.edit().putBoolean(KEY_SHAKE_TO_TALK, value).apply()
 
+    var biometricLockEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BIOMETRIC_LOCK, false)
+        set(value) = prefs.edit().putBoolean(KEY_BIOMETRIC_LOCK, value).apply()
+
+    var biometricLockAppWide: Boolean
+        get() = prefs.getBoolean(KEY_BIOMETRIC_APP_WIDE, false)
+        set(value) = prefs.edit().putBoolean(KEY_BIOMETRIC_APP_WIDE, value).apply()
+
     fun getCloudConfig(): CloudConfig = CloudConfig(
         gasUrl = prefs.getString(KEY_GAS_URL, "") ?: "",
         apiToken = prefs.getString(KEY_API_TOKEN, "") ?: "",
@@ -203,6 +211,8 @@ class PocketCarePrefs(context: Context) {
         private const val KEY_CUSTOM_BG_PATH = "custom_bg_path"
         private const val KEY_CUSTOM_BG_OPACITY = "custom_bg_opacity"
         private const val KEY_SHAKE_TO_TALK = "shake_to_talk_enabled"
+        private const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
+        private const val KEY_BIOMETRIC_APP_WIDE = "biometric_lock_app_wide"
         private const val KEY_GAS_URL = "gas_url"
         private const val KEY_API_TOKEN = "api_token"
         private const val KEY_DEVICE_NAME = "device_name"

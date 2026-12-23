@@ -77,6 +77,9 @@ fun SettingsModal(
     onClearCustomBackground: () -> Unit,
     onChangeCustomBackgroundOpacity: (Float) -> Unit,
     onToggleShakeToTalk: () -> Unit,
+    onRequestToggleBiometric: (Boolean) -> Unit,
+    onToggleBiometricAppWide: (Boolean) -> Unit,
+    onLockNow: () -> Unit,
     onUpdateAutomation: (AutomationSettings) -> Unit,
     onToggleAutoListen: () -> Unit,
     onPinWidget: () -> Unit,
@@ -332,6 +335,33 @@ fun SettingsModal(
                                 value = state.customBgOpacity,
                                 onValueChange = onChangeCustomBackgroundOpacity,
                                 valueRange = 0.15f..0.85f
+                            )
+                        }
+                    }
+                }
+
+                // 2B. PRIVASI & KUNCI BIOMETRIK
+                EditorialEyebrow(text = tr("PRIVASI & KUNCI BIOMETRIK", "PRIVACY & BIOMETRIC LOCK"))
+                PocketCard(radius = 22.dp, padding = 16.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingSwitchRow(
+                            title = tr("Kunci Sidik Jari / PIN", "Fingerprint / PIN Lock"),
+                            subtitle = tr("Lindungi tab Dompet & Penjaga Keamanan dengan biometrik HP", "Protect Wallet & Security tabs using device biometrics"),
+                            checked = state.biometricLockEnabled,
+                            onCheckedChange = { onRequestToggleBiometric(it) }
+                        )
+                        if (state.biometricLockEnabled) {
+                            HorizontalDivider(color = colors.border)
+                            SettingSwitchRow(
+                                title = tr("Kunci Seluruh Aplikasi", "Lock Entire App"),
+                                subtitle = tr("Minta sidik jari / PIN setiap kali membuka PocketCare", "Require biometrics every time PocketCare opens"),
+                                checked = state.biometricLockAppWide,
+                                onCheckedChange = { onToggleBiometricAppWide(it) }
+                            )
+                            SecondaryActionButton(
+                                text = tr("Kunci Sekarang (Tes Kunci)", "Lock Now (Test)"),
+                                onClick = onLockNow,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }

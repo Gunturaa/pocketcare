@@ -14,11 +14,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import kotlin.math.sqrt
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
+import kotlin.math.sqrt
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,9 +63,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.gunturaa.pocketcare.core.AppUpdater
+import com.gunturaa.pocketcare.core.BiometricLockHelper
 import com.gunturaa.pocketcare.core.NowPlayingState
 import com.gunturaa.pocketcare.data.AppTab
 import com.gunturaa.pocketcare.ui.PocketCareViewModel
+import com.gunturaa.pocketcare.ui.components.BiometricLockScreen
 import com.gunturaa.pocketcare.ui.components.BrandDropletGlyph
 import com.gunturaa.pocketcare.ui.components.CustomBackgroundLayer
 import com.gunturaa.pocketcare.ui.components.MoonGlyph
@@ -90,9 +92,10 @@ import com.gunturaa.pocketcare.ui.theme.tr
 import com.gunturaa.pocketcare.widget.XiaozhiWidgetProvider
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val viewModel: PocketCareViewModel by viewModels()
+    private var backgroundedAtMs: Long = 0L
 
     private val legacyStoragePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -208,6 +211,17 @@ class MainActivity : ComponentActivity() {
 
                 if (state.showOnboarding) {
                     OnboardingScreen(onStart = { viewModel.completeOnboarding() })
+                } else if (state.biometricLockEnabled && state.biometricLockAppWide && !state.isBiometricUnlocked) {
+                    BiometricLockScreen(
+                        userName = state.userName,
+                        scopeLabel = "PocketCare",
+                        avatarStyle = state.pitaStyle,
+                        avatarColor = state.pitaColor,
+                        autoPromptKey = "app_lock",
+                        onRequestUnlock = {
+                            triggerBiometricUnlock("Buka PocketCare", "Verifikasi sidik jari atau PIN HP")
+                        }
+                    )
                 } else {
                     Box(
                         modifier = Modifier
@@ -297,12 +311,26 @@ class MainActivity : ComponentActivity() {
                                         onPullClipboard = { viewModel.pullClipboardFromLaptop() },
                                         onPickFileForLaptop = { filePickerLauncher.launch(arrayOf("*/*")) }
                                     )
-                                    state.showSecurityScreen -> SecurityScreen(
-                                        state = state,
-                                        onBack = { viewModel.openSecurityScreen(false) },
-                                        onOpenSettings = { viewModel.openSettings(true) },
-                                        onUpdateAutomation = { viewModel.updateAutomationSettings(it) }
-                                    )
+                                    state.showSecurityScreen -> if (state.biometricLockEnabled && !state.isBiometricUnlocked) {
+                                        BiometricLockScreen(
+                                            userName = state.userName,
+                                            scopeLabel = tr("Penjaga Keamanan", "Security Guard"),
+                                            avatarStyle = state.pitaStyle,
+                                            avatarColor = state.pitaColor,
+                                            autoPromptKey = "sec_lock",
+                                            onRequestUnlock = {
+                                                triggerBiometricUnlock("Buka Penjaga Keamanan", "Verifikasi sidik jari atau PIN HP")
+                                            },
+                                            onBack = { viewModel.openSecurityScreen(false) }
+                                        )
+                                    } else {
+                                        SecurityScreen(
+                                            state = state,
+                                            onBack = { viewModel.openSecurityScreen(false) },
+                                            onOpenSettings = { viewModel.openSettings(true) },
+                                            onUpdateAutomation = { viewModel.updateAutomationSettings(it) }
+                                        )
+                                    }
                                     state.showHealthScreen -> DeviceHealthScreen(
                                         state = state,
                                         onBack = { viewModel.openHealthScreen(false) },
@@ -345,24 +373,37 @@ class MainActivity : ComponentActivity() {
                                             onOpenUsageAccess = { openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
                                             onOpenAccessibilitySettings = { openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
                                         )
-                                        AppTab.FINANCE -> FinanceScreen(
-                                            state = state,
-                                            onToggleHideBalance = { viewModel.toggleHideBalance() },
-                                            onOpenAddFinance = { viewModel.openAddFinance(true) },
-                                            onDismissAddFinance = { viewModel.openAddFinance(false) },
-                                            onSubmitManualFinance = { amt, dir, merchant, cat, accId ->
-                                                viewModel.addManualFinance(amt, dir, merchant, cat, accId)
-                                            },
-                                            onTransferWallets = { fromId, toId, amt ->
-                                                viewModel.transferBetweenWallets(fromId, toId, amt)
-                                            },
-                                            onUpdateWalletBalance = { accId, amt ->
-                                                viewModel.updateWalletBalance(accId, amt)
-                                            },
-                                            onSyncNow = { viewModel.syncCloudNow() },
-                                            onExportMonthlyPdf = { viewModel.exportMonthlyPdf() },
-                                            onOpenSecurity = { viewModel.openSecurityScreen(true) }
-                                        )
+                                        AppTab.FINANCE -> if (state.biometricLockEnabled && !state.isBiometricUnlocked) {
+                                            BiometricLockScreen(
+                                                userName = state.userName,
+                                                scopeLabel = tr("Dompet & Saldo", "Wallet & Balances"),
+                                                avatarStyle = state.pitaStyle,
+                                                avatarColor = state.pitaColor,
+                                                autoPromptKey = "fin_lock",
+                                                onRequestUnlock = {
+                                                    triggerBiometricUnlock("Buka Dompet", "Verifikasi sidik jari atau PIN HP")
+                                                }
+                                            )
+                                        } else {
+                                            FinanceScreen(
+                                                state = state,
+                                                onToggleHideBalance = { viewModel.toggleHideBalance() },
+                                                onOpenAddFinance = { viewModel.openAddFinance(true) },
+                                                onDismissAddFinance = { viewModel.openAddFinance(false) },
+                                                onSubmitManualFinance = { amt, dir, merchant, cat, accId ->
+                                                    viewModel.addManualFinance(amt, dir, merchant, cat, accId)
+                                                },
+                                                onTransferWallets = { fromId, toId, amt ->
+                                                    viewModel.transferBetweenWallets(fromId, toId, amt)
+                                                },
+                                                onUpdateWalletBalance = { accId, amt ->
+                                                    viewModel.updateWalletBalance(accId, amt)
+                                                },
+                                                onSyncNow = { viewModel.syncCloudNow() },
+                                                onExportMonthlyPdf = { viewModel.exportMonthlyPdf() },
+                                                onOpenSecurity = { viewModel.openSecurityScreen(true) }
+                                            )
+                                        }
                                         AppTab.CHAT -> ChatScreen(
                                             state = state,
                                             onQuickTalk = { quickTalkWithPermission() },
@@ -395,6 +436,23 @@ class MainActivity : ComponentActivity() {
                                     onClearCustomBackground = { viewModel.clearCustomBackground() },
                                     onChangeCustomBackgroundOpacity = { viewModel.setCustomBackgroundOpacity(it) },
                                     onToggleShakeToTalk = { viewModel.toggleShakeToTalk() },
+                                    onRequestToggleBiometric = { wantEnable ->
+                                        BiometricLockHelper.authenticate(
+                                            activity = this@MainActivity,
+                                            title = if (wantEnable) "Aktifkan Kunci Biometrik" else "Matikan Kunci Biometrik",
+                                            subtitle = "Verifikasi sidik jari atau PIN HP untuk melanjutkan",
+                                            onSuccess = { viewModel.setBiometricLockEnabled(wantEnable) },
+                                            onError = { err -> viewModel.showSnackbar(err) }
+                                        )
+                                    },
+                                    onToggleBiometricAppWide = { viewModel.setBiometricLockAppWide(it) },
+                                    onLockNow = {
+                                        viewModel.openSettings(false)
+                                        viewModel.lockBiometricSession()
+                                        if (!state.biometricLockAppWide) {
+                                            viewModel.selectTab(AppTab.FINANCE)
+                                        }
+                                    },
                                     onUpdateAutomation = { viewModel.updateAutomationSettings(it) },
                                     onToggleAutoListen = { viewModel.toggleAutoListen() },
                                     onPinWidget = { pinXiaozhiWidget() },
@@ -428,6 +486,29 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleLaunchIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (backgroundedAtMs > 0L && (System.currentTimeMillis() - backgroundedAtMs) > 5_000L) {
+            viewModel.lockBiometricSession()
+        }
+        backgroundedAtMs = 0L
+    }
+
+    override fun onStop() {
+        super.onStop()
+        backgroundedAtMs = System.currentTimeMillis()
+    }
+
+    private fun triggerBiometricUnlock(title: String, subtitle: String) {
+        BiometricLockHelper.authenticate(
+            activity = this,
+            title = title,
+            subtitle = subtitle,
+            onSuccess = { viewModel.markBiometricUnlocked() },
+            onError = { err -> viewModel.showSnackbar(err) }
+        )
     }
 
     override fun onResume() {

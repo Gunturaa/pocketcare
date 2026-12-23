@@ -12,8 +12,8 @@ android {
         applicationId = "com.gunturaa.pocketcare"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "5.0.1"
+        versionCode = 22
+        versionName = "5.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -85,6 +85,7 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.biometric)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.concentus)
