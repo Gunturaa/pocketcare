@@ -2,12 +2,18 @@ package com.gunturaa.pocketcare.core
 
 import android.util.Base64
 import com.gunturaa.pocketcare.data.CloudConfig
+import com.gunturaa.pocketcare.data.CloudSnapshot
+import com.gunturaa.pocketcare.data.CloudWalletSnapshot
 import com.gunturaa.pocketcare.data.DeviceTelemetry
 import com.gunturaa.pocketcare.data.FinanceEntry
 import com.gunturaa.pocketcare.data.GasResponse
+import com.gunturaa.pocketcare.data.MealEntry
 import com.gunturaa.pocketcare.data.OffloadResult
+import com.gunturaa.pocketcare.data.PitaNoteEntry
 import com.gunturaa.pocketcare.data.ScannedFile
 import com.gunturaa.pocketcare.data.SecurityAlert
+import com.gunturaa.pocketcare.data.WalletAccount
+import com.gunturaa.pocketcare.data.WeightLogEntry
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -164,6 +170,190 @@ class GasClient {
             put("freedMbToday", freedBytesTotal / mb)
         }
         return postJson(config.gasUrl, body).ok
+    }
+
+    fun syncSnapshot(
+        config: CloudConfig,
+        wallets: List<WalletAccount>,
+        weights: List<WeightLogEntry>,
+        meals: List<MealEntry>,
+        notes: List<PitaNoteEntry>
+    ): GasResponse {
+        if (!config.isConfigured) {
+            return GasResponse(false, "Google Apps Script belum dikonfigurasi.")
+        }
+        val nowIso = ByteFormatter.formatIsoNow()
+        val walletsArr = JSONArray()
+        for (w in wallets) {
+            if (!w.isConfigured && w.balance <= 0L && w.txCount == 0) continue
+            walletsArr.put(
+                JSONObject().apply {
+                    put("id", w.id)
+                    put("name", w.name)
+                    put("kind", w.kind.label)
+                    put("balance", w.balance)
+                    put("isConfigured", w.isConfigured)
+                    put("txCount", w.txCount)
+                    put("updatedAt", nowIso)
+                }
+            )
+        }
+        val weightsArr = JSONArray()
+        for (wt in weights) {
+            weightsArr.put(
+                JSONObject().apply {
+                    put("dateIso", wt.dateIso)
+                    put("weightKg", wt.weightKg.toDouble())
+                }
+            )
+        }
+        val mealsArr = JSONArray()
+        for (m in meals) {
+            mealsArr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("dateIso", m.dateIso)
+                    put("timestamp", m.timestamp)
+                    put("slotId", m.slotId)
+                    put("foodName", m.foodName)
+                    put("calories", m.calories)
+                    put("proteinG", m.proteinG)
+                    put("costRp", m.costRp)
+                }
+            )
+        }
+        val notesArr = JSONArray()
+        for (n in notes) {
+            notesArr.put(
+                JSONObject().apply {
+                    put("id", n.id.toString())
+                    put("timestamp", n.timestamp)
+                    put("content", n.content)
+                }
+            )
+        }
+
+        val body = JSONObject().apply {
+            put("token", config.apiToken)
+            put("action", "sync_snapshot")
+            put("wallets", walletsArr)
+            put("weights", weightsArr)
+            put("meals", mealsArr)
+            put("notes", notesArr)
+        }
+        return postJson(config.gasUrl, body, timeoutMs = 25_000)
+    }
+
+    fun pullSnapshot(config: CloudConfig): Pair<GasResponse, CloudSnapshot?> {
+        if (!config.isConfigured) {
+            return GasResponse(false, "Google Apps Script belum dikonfigurasi.") to null
+        }
+        val body = JSONObject().apply {
+            put("token", config.apiToken)
+            put("action", "pull_snapshot")
+        }
+        val res = postJson(config.gasUrl, body, timeoutMs = 25_000)
+        if (!res.ok) return res to null
+
+        return try {
+            val root = JSONObject(res.rawJson)
+            val wallets = mutableListOf<CloudWalletSnapshot>()
+            val wArr = root.optJSONArray("wallets")
+            if (wArr != null) {
+                for (i in 0 until wArr.length()) {
+                    val o = wArr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim().uppercase()
+                    if (id.isBlank()) continue
+                    wallets += CloudWalletSnapshot(
+                        id = id,
+                        name = o.optString("name", id),
+                        kind = o.optString("kind", "Bank"),
+                        balance = o.optLong("balance", 0L).coerceAtLeast(0L),
+                        isConfigured = o.optBoolean("isConfigured", false) || o.optLong("balance", 0L) > 0L,
+                        updatedAt = o.optString("updatedAt", "")
+                    )
+                }
+            }
+
+            val finance = mutableListOf<FinanceEntry>()
+            val fArr = root.optJSONArray("finance")
+            if (fArr != null) {
+                for (i in 0 until fArr.length()) {
+                    val o = fArr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    if (id.isBlank()) continue
+                    finance += FinanceEntry(
+                        id = id,
+                        timestamp = o.optString("timestamp", ByteFormatter.formatIsoNow()),
+                        direction = o.optString("direction", "OUT"),
+                        amount = o.optLong("amount", 0L),
+                        merchant = o.optString("merchant", "Tanpa keterangan"),
+                        sourceApp = o.optString("sourceApp", "Manual"),
+                        category = o.optString("category", "Umum"),
+                        rawNote = o.optString("rawNote", ""),
+                        synced = true
+                    )
+                }
+            }
+
+            val weights = mutableListOf<WeightLogEntry>()
+            val wtArr = root.optJSONArray("weights")
+            if (wtArr != null) {
+                for (i in 0 until wtArr.length()) {
+                    val o = wtArr.optJSONObject(i) ?: continue
+                    val d = o.optString("dateIso").trim()
+                    val kg = o.optDouble("weightKg", 0.0).toFloat()
+                    if (d.length >= 10 && kg > 0f) {
+                        weights += WeightLogEntry(id = i.toLong(), dateIso = d.substring(0, 10), weightKg = kg)
+                    }
+                }
+            }
+
+            val meals = mutableListOf<MealEntry>()
+            val mArr = root.optJSONArray("meals")
+            if (mArr != null) {
+                for (i in 0 until mArr.length()) {
+                    val o = mArr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    if (id.isBlank()) continue
+                    meals += MealEntry(
+                        id = id,
+                        dateIso = o.optString("dateIso", ""),
+                        timestamp = o.optString("timestamp", ""),
+                        slotId = o.optString("slotId", ""),
+                        foodName = o.optString("foodName", ""),
+                        calories = o.optInt("calories", 0),
+                        proteinG = o.optInt("proteinG", 0),
+                        costRp = o.optLong("costRp", 0L)
+                    )
+                }
+            }
+
+            val notes = mutableListOf<PitaNoteEntry>()
+            val nArr = root.optJSONArray("notes")
+            if (nArr != null) {
+                for (i in 0 until nArr.length()) {
+                    val o = nArr.optJSONObject(i) ?: continue
+                    val content = o.optString("content").trim()
+                    if (content.isBlank()) continue
+                    notes += PitaNoteEntry(
+                        id = o.optString("id").toLongOrNull() ?: i.toLong(),
+                        timestamp = o.optString("timestamp", ByteFormatter.formatIsoNow()),
+                        content = content
+                    )
+                }
+            }
+
+            res to CloudSnapshot(
+                wallets = wallets,
+                finance = finance,
+                weights = weights,
+                meals = meals,
+                notes = notes
+            )
+        } catch (e: Exception) {
+            GasResponse(false, "Gagal membaca data cloud: ${e.message ?: "format tidak valid"}") to null
+        }
     }
 
     private fun postJson(urlStr: String, payload: JSONObject, timeoutMs: Int = 20_000): GasResponse {

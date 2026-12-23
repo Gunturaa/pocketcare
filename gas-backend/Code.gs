@@ -1,7 +1,9 @@
 /**
- * PocketCare Cloud Backend v1.4 (Google Apps Script)
+ * PocketCare Cloud Backend v2.0 (Google Apps Script)
  * Serverless webhook for Android companion app:
- * - Finance auto-capture logging (Google Sheets) + Daily Budget Guard
+ * - Multi-wallet balance sync (Wallets sheet: BCA, BRI, DANA, GoPay, Tunai, etc.)
+ * - Finance auto-capture logging (Google Sheets, ID-deduplicated) + Daily Budget Guard
+ * - Bulking weights, meal logs, and Pita voice notes backup + 1-tap cloud restore
  * - Auto Dashboard sheet with live summary formulas + Monthly PDF export
  * - Cloud storage offload upload (Google Drive, organized by YYYY-MM)
  * - Phishing & security alert logging + 2-way Telegram Bot webhook
@@ -10,7 +12,11 @@
 
 const SHEETS = {
   DASHBOARD: 'Dashboard',
+  WALLETS: 'Wallets',
   FINANCE: 'Finance',
+  WEIGHTS: 'Weights',
+  MEALS: 'Meals',
+  NOTES: 'Notes',
   OFFLOAD: 'OffloadLog',
   SECURITY: 'SecurityAlerts',
   TELEMETRY: 'DeviceLogs'
@@ -48,11 +54,12 @@ function setupProject() {
 
   const summary = {
     status: 'READY',
-    version: '1.4.0',
+    version: '2.0.0',
     apiToken: token,
     dailyBudgetLimit: Number(props.getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT)),
     spreadsheetUrl: ss.getUrl(),
     driveFolderUrl: rootFolder.getUrl(),
+    sheets: Object.keys(SHEETS).map(function (k) { return SHEETS[k]; }),
     note: 'Optional: set TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, DAILY_BUDGET_LIMIT in Script Properties.'
   };
   Logger.log(JSON.stringify(summary, null, 2));
@@ -64,7 +71,7 @@ function doGet(e) {
   const action = params.action || 'health';
 
   if (action === 'health') {
-    return jsonResponse_({ ok: true, service: 'PocketCare Cloud', version: '1.4.0' });
+    return jsonResponse_({ ok: true, service: 'PocketCare Cloud', version: '2.0.0' });
   }
 
   if (!isAuthorized_(params.token)) {
@@ -73,9 +80,10 @@ function doGet(e) {
 
   if (action === 'ping') {
     const ss = getOrCreateSpreadsheet_();
+    ensureSheetHeaders_(ss);
     return jsonResponse_({
       ok: true,
-      message: 'Connected to PocketCare Cloud v1.4',
+      message: 'Connected to PocketCare Cloud v2.0',
       spreadsheetName: ss.getName(),
       serverTime: formatIsoNow_()
     });
@@ -86,6 +94,10 @@ function doGet(e) {
       ok: true,
       data: computeDailySummaryData_(new Date())
     });
+  }
+
+  if (action === 'snapshot' || action === 'pull_snapshot') {
+    return handlePullSnapshot_();
   }
 
   return jsonResponse_({ ok: false, error: 'Unknown GET action: ' + action });
@@ -111,14 +123,23 @@ function doPost(e) {
 
     const action = payload.action;
     switch (action) {
-      case 'ping':
-        return jsonResponse_({ ok: true, message: 'Connected v1.4', serverTime: formatIsoNow_() });
+      case 'ping': {
+        const ss = getOrCreateSpreadsheet_();
+        ensureSheetHeaders_(ss);
+        return jsonResponse_({ ok: true, message: 'Connected to PocketCare Cloud v2.0', serverTime: formatIsoNow_() });
+      }
       case 'summary':
         return jsonResponse_({ ok: true, data: computeDailySummaryData_(new Date()) });
       case 'finance':
         return handleFinance_(payload);
       case 'finance_batch':
         return handleFinanceBatch_(payload);
+      case 'sync_wallets':
+        return handleSyncWallets_(payload);
+      case 'sync_snapshot':
+        return handleSyncSnapshot_(payload);
+      case 'pull_snapshot':
+        return handlePullSnapshot_();
       case 'offload_file':
         return handleOffloadFile_(payload);
       case 'security_alert':
@@ -137,10 +158,11 @@ function doPost(e) {
 
 function handleFinance_(payload) {
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   const sheet = ss.getSheetByName(SHEETS.FINANCE);
   const entry = payload.entry || payload;
 
-  const rowId = entry.id || Utilities.getUuid();
+  const rowId = String(entry.id || Utilities.getUuid());
   const timestamp = entry.timestamp || formatIsoNow_();
   const direction = entry.direction || 'OUT';
   const amount = Number(entry.amount || 0);
@@ -167,14 +189,29 @@ function handleFinanceBatch_(payload) {
   }
 
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   const sheet = ss.getSheetByName(SHEETS.FINANCE);
+
+  // Deduplicate by ID against existing Finance rows.
+  const existingIds = {};
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    const idVals = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let k = 0; k < idVals.length; k++) {
+      const idStr = String(idVals[k][0] || '').trim();
+      if (idStr) existingIds[idStr] = true;
+    }
+  }
+
   const rows = [];
   const syncedIds = [];
 
   for (let i = 0; i < items.length; i++) {
     const entry = items[i];
-    const rowId = entry.id || Utilities.getUuid();
+    const rowId = String(entry.id || Utilities.getUuid());
     syncedIds.push(rowId);
+    if (existingIds[rowId]) continue;
+    existingIds[rowId] = true;
     rows.push([
       rowId,
       entry.timestamp || formatIsoNow_(),
@@ -187,7 +224,9 @@ function handleFinanceBatch_(payload) {
     ]);
   }
 
-  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  if (rows.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  }
   const budgetWarning = checkBudgetGuard_();
 
   return jsonResponse_({
@@ -196,6 +235,301 @@ function handleFinanceBatch_(payload) {
     syncedIds: syncedIds,
     budgetWarning: budgetWarning
   });
+}
+
+function handleSyncWallets_(payload) {
+  const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
+  const wallets = Array.isArray(payload.wallets) ? payload.wallets : [];
+  const res = writeWalletsSheet_(ss, wallets);
+  refreshDashboard_(ss);
+  return jsonResponse_({
+    ok: true,
+    walletsCount: res.count,
+    totalBalance: res.totalBalance,
+    message: 'Saldo ' + res.count + ' dompet diperbarui di Google Sheets'
+  });
+}
+
+function handleSyncSnapshot_(payload) {
+  const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
+
+  let walletsRes = { count: 0, totalBalance: 0 };
+  if (Array.isArray(payload.wallets) && payload.wallets.length > 0) {
+    walletsRes = writeWalletsSheet_(ss, payload.wallets);
+  }
+
+  let weightsCount = 0;
+  if (Array.isArray(payload.weights) && payload.weights.length > 0) {
+    weightsCount = mergeWeightsSheet_(ss, payload.weights);
+  }
+
+  let mealsAdded = 0;
+  if (Array.isArray(payload.meals) && payload.meals.length > 0) {
+    mealsAdded = mergeMealsSheet_(ss, payload.meals);
+  }
+
+  let notesCount = 0;
+  if (Array.isArray(payload.notes)) {
+    notesCount = writeNotesSheet_(ss, payload.notes);
+  }
+
+  refreshDashboard_(ss);
+
+  return jsonResponse_({
+    ok: true,
+    walletsCount: walletsRes.count,
+    totalBalance: walletsRes.totalBalance,
+    weightsCount: weightsCount,
+    mealsAdded: mealsAdded,
+    notesCount: notesCount,
+    message: 'Snapshot cloud diperbarui (' + walletsRes.count + ' dompet, ' + weightsCount + ' BB, ' + notesCount + ' catatan)'
+  });
+}
+
+function handlePullSnapshot_() {
+  const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
+
+  const wallets = readWalletsSheet_(ss);
+  const weights = readWeightsSheet_(ss);
+  const meals = readRecentMealsSheet_(ss, 60);
+  const notes = readNotesSheet_(ss);
+  const finance = readRecentFinanceSheet_(ss, 80);
+  const summary = computeDailySummaryData_(new Date());
+
+  return jsonResponse_({
+    ok: true,
+    version: '2.0.0',
+    serverTime: formatIsoNow_(),
+    wallets: wallets,
+    finance: finance,
+    weights: weights,
+    meals: meals,
+    notes: notes,
+    summary: summary
+  });
+}
+
+function writeWalletsSheet_(ss, wallets) {
+  const sheet = ss.getSheetByName(SHEETS.WALLETS);
+  const now = formatIsoNow_();
+  const rows = [];
+  let totalBalance = 0;
+
+  for (let i = 0; i < wallets.length; i++) {
+    const w = wallets[i];
+    const id = String(w.id || '').toUpperCase().trim();
+    if (!id) continue;
+    const bal = Math.max(0, Math.round(Number(w.balance || 0)));
+    totalBalance += bal;
+    rows.push([
+      id,
+      String(w.name || id).slice(0, 40),
+      String(w.kind || 'BANK').slice(0, 20),
+      bal,
+      w.isConfigured ? 'YA' : 'TIDAK',
+      Number(w.txCount || 0),
+      String(w.updatedAt || now)
+    ]);
+  }
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 1, lastRow - 1, 7).clearContent();
+  }
+  if (rows.length > 0) {
+    sheet.getRange(2, 1, rows.length, 7).setValues(rows);
+    sheet.getRange(2, 4, rows.length, 1).setNumberFormat('#,##0');
+  }
+  return { count: rows.length, totalBalance: totalBalance };
+}
+
+function readWalletsSheet_(ss) {
+  const sheet = ss.getSheetByName(SHEETS.WALLETS);
+  const vals = sheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < vals.length; i++) {
+    const id = String(vals[i][0] || '').trim();
+    if (!id) continue;
+    out.push({
+      id: id,
+      name: String(vals[i][1] || id),
+      kind: String(vals[i][2] || 'BANK'),
+      balance: Number(vals[i][3] || 0),
+      isConfigured: String(vals[i][4] || '').toUpperCase() === 'YA' || Number(vals[i][3] || 0) > 0,
+      txCount: Number(vals[i][5] || 0),
+      updatedAt: String(vals[i][6] || '')
+    });
+  }
+  return out;
+}
+
+function mergeWeightsSheet_(ss, incoming) {
+  const sheet = ss.getSheetByName(SHEETS.WEIGHTS);
+  const map = {};
+  const vals = sheet.getDataRange().getValues();
+  for (let i = 1; i < vals.length; i++) {
+    const d = normalizeDateCell_(vals[i][0]);
+    const kg = Number(vals[i][1] || 0);
+    if (d && kg > 0) {
+      map[d] = { dateIso: d, weightKg: kg, updatedAt: String(vals[i][2] || '') };
+    }
+  }
+  const now = formatIsoNow_();
+  for (let j = 0; j < incoming.length; j++) {
+    const item = incoming[j];
+    const d = normalizeDateCell_(item.dateIso || item.date);
+    const kg = Number(item.weightKg || 0);
+    if (d && kg > 0) {
+      map[d] = { dateIso: d, weightKg: kg, updatedAt: now };
+    }
+  }
+  const dates = Object.keys(map).sort();
+  const rows = dates.map(function (d) {
+    return [map[d].dateIso, map[d].weightKg, map[d].updatedAt];
+  });
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 1, lastRow - 1, 3).clearContent();
+  }
+  if (rows.length > 0) {
+    sheet.getRange(2, 1, rows.length, 3).setValues(rows);
+    sheet.getRange(2, 1, rows.length, 1).setNumberFormat('@');
+  }
+  return rows.length;
+}
+
+function readWeightsSheet_(ss) {
+  const sheet = ss.getSheetByName(SHEETS.WEIGHTS);
+  const vals = sheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < vals.length; i++) {
+    const d = normalizeDateCell_(vals[i][0]);
+    const kg = Number(vals[i][1] || 0);
+    if (d && kg > 0) {
+      out.push({ dateIso: d, weightKg: kg });
+    }
+  }
+  return out;
+}
+
+function mergeMealsSheet_(ss, incoming) {
+  const sheet = ss.getSheetByName(SHEETS.MEALS);
+  const existing = {};
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      const id = String(ids[i][0] || '').trim();
+      if (id) existing[id] = true;
+    }
+  }
+  const rows = [];
+  for (let j = 0; j < incoming.length; j++) {
+    const m = incoming[j];
+    const id = String(m.id || '').trim();
+    if (!id || existing[id]) continue;
+    existing[id] = true;
+    rows.push([
+      id,
+      normalizeDateCell_(m.dateIso),
+      String(m.timestamp || formatIsoNow_()),
+      String(m.slotId || ''),
+      String(m.foodName || '').slice(0, 120),
+      Number(m.calories || 0),
+      Number(m.proteinG || 0),
+      Number(m.costRp || 0)
+    ]);
+  }
+  if (rows.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 8).setValues(rows);
+  }
+  return rows.length;
+}
+
+function readRecentMealsSheet_(ss, limit) {
+  const sheet = ss.getSheetByName(SHEETS.MEALS);
+  const vals = sheet.getDataRange().getValues();
+  const out = [];
+  const start = Math.max(1, vals.length - limit);
+  for (let i = start; i < vals.length; i++) {
+    const id = String(vals[i][0] || '').trim();
+    if (!id) continue;
+    out.push({
+      id: id,
+      dateIso: normalizeDateCell_(vals[i][1]),
+      timestamp: String(vals[i][2] || ''),
+      slotId: String(vals[i][3] || ''),
+      foodName: String(vals[i][4] || ''),
+      calories: Number(vals[i][5] || 0),
+      proteinG: Number(vals[i][6] || 0),
+      costRp: Number(vals[i][7] || 0)
+    });
+  }
+  return out;
+}
+
+function writeNotesSheet_(ss, notes) {
+  const sheet = ss.getSheetByName(SHEETS.NOTES);
+  const rows = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i];
+    const content = String(n.content || '').trim();
+    if (!content) continue;
+    rows.push([
+      String(n.id || (i + 1)),
+      String(n.timestamp || formatIsoNow_()),
+      content.slice(0, 500)
+    ]);
+  }
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 1, lastRow - 1, 3).clearContent();
+  }
+  if (rows.length > 0) {
+    sheet.getRange(2, 1, rows.length, 3).setValues(rows);
+  }
+  return rows.length;
+}
+
+function readNotesSheet_(ss) {
+  const sheet = ss.getSheetByName(SHEETS.NOTES);
+  const vals = sheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < vals.length; i++) {
+    const content = String(vals[i][2] || '').trim();
+    if (!content) continue;
+    out.push({
+      id: String(vals[i][0] || i),
+      timestamp: String(vals[i][1] || ''),
+      content: content
+    });
+  }
+  return out;
+}
+
+function readRecentFinanceSheet_(ss, limit) {
+  const sheet = ss.getSheetByName(SHEETS.FINANCE);
+  const vals = sheet.getDataRange().getValues();
+  const out = [];
+  const start = Math.max(1, vals.length - limit);
+  for (let i = start; i < vals.length; i++) {
+    const id = String(vals[i][0] || '').trim();
+    if (!id) continue;
+    out.push({
+      id: id,
+      timestamp: String(vals[i][1] || ''),
+      direction: String(vals[i][2] || 'OUT'),
+      amount: Number(vals[i][3] || 0),
+      merchant: String(vals[i][4] || ''),
+      sourceApp: String(vals[i][5] || 'Manual'),
+      category: String(vals[i][6] || 'Umum'),
+      rawNote: String(vals[i][7] || '')
+    });
+  }
+  return out;
 }
 
 function checkBudgetGuard_() {
@@ -232,6 +566,7 @@ function handleOffloadFile_(payload) {
   const file = monthFolder.createFile(blob);
 
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   const sheet = ss.getSheetByName(SHEETS.OFFLOAD);
   sheet.appendRow([
     formatIsoNow_(),
@@ -254,6 +589,7 @@ function handleOffloadFile_(payload) {
 
 function handleSecurityAlert_(payload) {
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   const sheet = ss.getSheetByName(SHEETS.SECURITY);
 
   const timestamp = payload.timestamp || formatIsoNow_();
@@ -278,6 +614,7 @@ function handleSecurityAlert_(payload) {
 
 function handleTelemetry_(payload) {
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   const sheet = ss.getSheetByName(SHEETS.TELEMETRY);
 
   sheet.appendRow([
@@ -295,6 +632,7 @@ function handleTelemetry_(payload) {
 
 function handleExportMonthlyPdf_() {
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   refreshDashboard_(ss);
   const pdfFile = exportDashboardToPdf_(ss);
   sendTelegramIfConfigured_('Laporan PDF Bulanan PocketCare siap: ' + pdfFile.getUrl());
@@ -310,14 +648,27 @@ function handleTelegramWebhook_(message) {
 
   const text = String(message.text || '').trim();
   if (text.indexOf('/hariini') === 0 || text.indexOf('/saldo') === 0) {
+    const ss = getOrCreateSpreadsheet_();
+    ensureSheetHeaders_(ss);
     const s = computeDailySummaryData_(new Date());
-    sendTelegramIfConfigured_(
-      'Ringkasan Hari Ini (' + s.date + ')\n' +
-      'Keluar: Rp ' + formatRupiah_(s.totalOut) + '\n' +
-      'Masuk: Rp ' + formatRupiah_(s.totalIn) + '\n' +
-      'Transaksi: ' + s.txCount + '\n' +
-      'Offload Drive: ' + s.offloadMb + ' MB'
-    );
+    const wallets = readWalletsSheet_(ss).filter(function (w) { return w.isConfigured || w.balance > 0; });
+    let totalBal = 0;
+    const walletLines = wallets.map(function (w) {
+      totalBal += w.balance;
+      return '- ' + w.name + ': Rp ' + formatRupiah_(w.balance);
+    });
+    const parts = [
+      'Ringkasan Hari Ini (' + s.date + ')',
+      'Keluar: Rp ' + formatRupiah_(s.totalOut),
+      'Masuk: Rp ' + formatRupiah_(s.totalIn),
+      'Transaksi: ' + s.txCount
+    ];
+    if (walletLines.length > 0) {
+      parts.push('');
+      parts.push('Saldo Dompet (Total Rp ' + formatRupiah_(totalBal) + '):');
+      parts.push(walletLines.join('\n'));
+    }
+    sendTelegramIfConfigured_(parts.join('\n'));
   } else if (text.indexOf('/keluar ') === 0) {
     const parts = text.slice(8).trim().split(/\s+/);
     const amt = Number(parts[0].replace(/[^0-9]/g, ''));
@@ -346,12 +697,18 @@ function handleTelegramWebhook_(message) {
 
 function runDailySummary() {
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   refreshDashboard_(ss);
   const summary = computeDailySummaryData_(new Date());
+  const wallets = readWalletsSheet_(ss);
+  let totalBal = 0;
+  for (let i = 0; i < wallets.length; i++) totalBal += wallets[i].balance;
+
   const text = [
     'PocketCare Ringkasan Harian (' + summary.date + ')',
-    'Pengeluaran: Rp ' + formatRupiah_(summary.totalOut),
-    'Pemasukan: Rp ' + formatRupiah_(summary.totalIn),
+    'Total Saldo Dompet: Rp ' + formatRupiah_(totalBal),
+    'Pengeluaran hari ini: Rp ' + formatRupiah_(summary.totalOut),
+    'Pemasukan hari ini: Rp ' + formatRupiah_(summary.totalIn),
     'Jumlah transaksi: ' + summary.txCount,
     'File di-offload ke Drive: ' + summary.offloadCount + ' (' + summary.offloadMb + ' MB)',
     'Peringatan keamanan: ' + summary.securityCount
@@ -373,19 +730,25 @@ function refreshDashboard_(ss) {
   const limit = Number(PropertiesService.getScriptProperties().getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT) || 50000);
   dash.clearContents();
   const rows = [
-    ['PocketCare Cloud Dashboard', 'Diperbarui: ' + formatIsoNow_()],
+    ['PocketCare Cloud Dashboard v2.0', 'Diperbarui: ' + formatIsoNow_()],
     ['Metrik', 'Nilai'],
+    ['Total Saldo Semua Dompet (Rp)', '=SUM(Wallets!D2:D)'],
     ['Total Pengeluaran (Rp)', '=SUMIF(Finance!C2:C,"OUT",Finance!D2:D)'],
     ['Total Pemasukan (Rp)', '=SUMIF(Finance!C2:C,"IN",Finance!D2:D)'],
-    ['Selisih Bersih (Rp)', '=B4-B3'],
+    ['Selisih Arus Kas (Rp)', '=B5-B4'],
     ['Total Jumlah Transaksi', '=COUNTA(Finance!A2:A)'],
     ['Batas Budget Harian (Rp)', limit],
+    ['Berat Badan Terakhir (kg)', '=IF(COUNTA(Weights!B2:B)>0,INDEX(Weights!B2:B,COUNTA(Weights!B2:B)),0)'],
+    ['Total Log Makan', '=COUNTA(Meals!A2:A)'],
+    ['Total Catatan Pita', '=COUNTA(Notes!A2:A)'],
     ['Total File Offload ke Drive', '=COUNTA(OffloadLog!A2:A)'],
     ['Total Ruang Dihemat ke Drive (MB)', '=ROUND(SUM(OffloadLog!D2:D)/1048576,2)'],
     ['Total Alert Keamanan', '=COUNTA(SecurityAlerts!A2:A)']
   ];
   dash.getRange(1, 1, rows.length, 2).setValues(rows);
-  dash.setColumnWidth(1, 280);
+  dash.getRange(3, 2, 4, 1).setNumberFormat('#,##0');
+  dash.getRange(8, 2, 1, 1).setNumberFormat('#,##0');
+  dash.setColumnWidth(1, 300);
   dash.setColumnWidth(2, 220);
 }
 
@@ -404,6 +767,7 @@ function exportDashboardToPdf_(ss) {
 
 function computeDailySummaryData_(dateObj) {
   const ss = getOrCreateSpreadsheet_();
+  ensureSheetHeaders_(ss);
   const targetDate = Utilities.formatDate(dateObj, 'Asia/Jakarta', 'yyyy-MM-dd');
 
   let totalOut = 0;
@@ -419,7 +783,7 @@ function computeDailySummaryData_(dateObj) {
       const dir = String(fValues[i][2] || 'OUT');
       const amt = Number(fValues[i][3] || 0);
       if (dir === 'IN') totalIn += amt;
-      else totalOut += amt;
+      else if (dir === 'OUT') totalOut += amt;
     }
   }
 
@@ -443,9 +807,17 @@ function computeDailySummaryData_(dateObj) {
     }
   }
 
+  let totalWalletBalance = 0;
+  const walletSheet = ss.getSheetByName(SHEETS.WALLETS);
+  const wValues = walletSheet.getDataRange().getValues();
+  for (let i = 1; i < wValues.length; i++) {
+    totalWalletBalance += Number(wValues[i][3] || 0);
+  }
+
   const limit = Number(PropertiesService.getScriptProperties().getProperty(PROP_KEYS.DAILY_BUDGET_LIMIT) || 50000);
   return {
     date: targetDate,
+    totalWalletBalance: totalWalletBalance,
     totalOut: totalOut,
     totalIn: totalIn,
     txCount: txCount,
@@ -480,7 +852,11 @@ function getOrCreateSpreadsheet_() {
 
 function ensureSheetHeaders_(ss) {
   const schema = {};
+  schema[SHEETS.WALLETS] = ['ID', 'Name', 'Kind', 'Balance', 'Configured', 'TxCount', 'UpdatedAt'];
   schema[SHEETS.FINANCE] = ['ID', 'Timestamp', 'Direction', 'Amount', 'Merchant', 'SourceApp', 'Category', 'RawNote'];
+  schema[SHEETS.WEIGHTS] = ['Date', 'WeightKg', 'UpdatedAt'];
+  schema[SHEETS.MEALS] = ['ID', 'Date', 'Timestamp', 'Slot', 'FoodName', 'Calories', 'ProteinG', 'CostRp'];
+  schema[SHEETS.NOTES] = ['ID', 'Timestamp', 'Content'];
   schema[SHEETS.OFFLOAD] = ['Timestamp', 'FileName', 'Category', 'SizeBytes', 'DriveFileId', 'DriveUrl', 'OriginalPath'];
   schema[SHEETS.SECURITY] = ['Timestamp', 'Severity', 'SourceApp', 'Reason', 'Snippet'];
   schema[SHEETS.TELEMETRY] = ['Timestamp', 'DeviceName', 'RamFreeMB', 'RamTotalMB', 'StorageFreeMB', 'StorageTotalMB', 'FreedMBToday'];
@@ -556,6 +932,15 @@ function sendTelegramIfConfigured_(text) {
   } catch (e) {
     Logger.log('Telegram send failed: ' + e);
   }
+}
+
+function normalizeDateCell_(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, 'Asia/Jakarta', 'yyyy-MM-dd');
+  }
+  const s = String(val).trim();
+  return s.length >= 10 ? s.slice(0, 10) : s;
 }
 
 function sanitizeFileName_(name) {

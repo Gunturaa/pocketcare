@@ -458,6 +458,8 @@ class MainActivity : FragmentActivity() {
                                     onPinWidget = { pinXiaozhiWidget() },
                                     onSaveConfig = { viewModel.saveCloudConfig(it) },
                                     onTestConnection = { viewModel.testCloudConnection(it) },
+                                    onSyncCloudNow = { viewModel.syncCloudNow() },
+                                    onRestoreFromCloud = { viewModel.restoreFromCloud() },
                                     onSaveLinuxConfig = { viewModel.saveLinuxConfig(it) },
                                     onTestLinuxConnection = { viewModel.testLinuxConnection(it) },
                                     onSaveXiaozhiOtaUrl = { viewModel.saveXiaozhiOtaUrl(it) },

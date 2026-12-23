@@ -18,6 +18,7 @@ import com.gunturaa.pocketcare.core.GasClient
 import com.gunturaa.pocketcare.core.LinuxAgentClient
 import com.gunturaa.pocketcare.core.NowPlayingState
 import com.gunturaa.pocketcare.core.StorageScanner
+import com.gunturaa.pocketcare.core.WalletBalanceCalculator
 import com.gunturaa.pocketcare.core.XiaozhiSessionManager
 import com.gunturaa.pocketcare.data.ActivityLogEntry
 import com.gunturaa.pocketcare.data.AppLanguage
@@ -312,36 +313,15 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    private fun computeWallets(entries: List<FinanceEntry>): List<WalletAccount> {
-        return WalletCatalog.ALL.map { spec ->
-            val base = prefs.getWalletBaseBalance(spec.id)
-            val updatedAt = prefs.getWalletUpdatedAt(spec.id)
-            val configured = prefs.isWalletConfigured(spec.id)
-            val matching = entries.filter { WalletCatalog.matchAccountId(it.sourceApp) == spec.id }
-            val delta = matching
-                .filter { updatedAt.isBlank() || it.timestamp > updatedAt }
-                .sumOf {
-                    when (it.direction) {
-                        "IN", "TRANSFER_IN" -> it.amount
-                        else -> -it.amount
-                    }
-                }
-            WalletAccount(
-                id = spec.id,
-                name = spec.name,
-                kind = spec.kind,
-                balance = (base + delta).coerceAtLeast(0L),
-                isConfigured = configured,
-                txCount = matching.size
-            )
-        }
-    }
+    private fun computeWallets(entries: List<FinanceEntry>): List<WalletAccount> =
+        WalletBalanceCalculator.compute(prefs, entries)
 
     fun updateWalletBalance(accountId: String, amount: Long) {
         val iso = ByteFormatter.formatIsoNow()
         prefs.setWalletBaseBalance(accountId, amount, iso)
+        CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
         _uiState.update {
-            it.copy(snackbarMessage = "Saldo ${WalletCatalog.displayName(accountId)} diperbarui.")
+            it.copy(snackbarMessage = "Saldo ${WalletCatalog.displayName(accountId)} diperbarui & disinkronkan ke Sheets.")
         }
         refreshAll()
     }
@@ -581,6 +561,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             if (alsoLogFinance && costRp > 0L) {
                 addManualFinance(costRp, "OUT", foodName, "Makan & Minum", "TUNAI")
             } else {
+                CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
                 _uiState.update { it.copy(snackbarMessage = "+$calories kkal tercatat ($foodName).") }
                 refreshAll()
             }
@@ -666,6 +647,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 db.logActivity(iso, "Finance", "Transfer $fromName -> $toName", ByteFormatter.formatRupiah(amount))
             }
+            CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
             _uiState.update {
                 it.copy(snackbarMessage = "Transfer ${ByteFormatter.formatRupiah(amount)} ($fromName -> $toName) berhasil.")
             }
@@ -682,6 +664,7 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
             }
             val updated = prefs.getBulkingProfile().copy(currentWeightKg = clamped)
             prefs.saveBulkingProfile(updated)
+            CloudSyncWorker.enqueueImmediate(getApplication(), _uiState.value.automation.wifiOnlySync)
             _uiState.update {
                 it.copy(
                     bulkingProfile = updated,
@@ -1035,16 +1018,77 @@ class PocketCareViewModel(application: Application) : AndroidViewModel(applicati
                         alertsSynced++
                     }
                 }
+                val allFinance = db.listFinance(200)
+                val wallets = WalletBalanceCalculator.compute(prefs, allFinance)
+                val weights = db.listWeightLogs(60)
+                val meals = db.listRecentMeals(60)
+                val notes = db.listNoteEntries(40)
+                val snapRes = gasClient.syncSnapshot(config, wallets, weights, meals, notes)
+                val activeWalletCount = wallets.count { it.isConfigured || it.balance > 0L || it.txCount > 0 }
+
                 val tel = monitor.readTelemetry()
                 val telOk = gasClient.sendTelemetry(config, tel, prefs.getFreedBytesTotal())
-                if (financeSynced > 0 || alertsSynced > 0 || telOk) {
-                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Sinkronisasi cloud selesai", "$financeSynced transaksi")
-                    "Sinkron selesai ($financeSynced transaksi)"
+                if (financeSynced > 0 || alertsSynced > 0 || snapRes.ok || telOk) {
+                    val detail = "$financeSynced transaksi · $activeWalletCount dompet"
+                    db.logActivity(ByteFormatter.formatIsoNow(), "Cloud", "Sinkronisasi cloud selesai", detail)
+                    if (snapRes.ok) {
+                        "Sinkron selesai ($financeSynced transaksi, $activeWalletCount dompet ke Sheets)"
+                    } else {
+                        "Transaksi sinkron ($financeSynced). Update Code.gs ke v2.0 agar saldo dompet ikut masuk Sheets."
+                    }
                 } else {
                     "Sinkron gagal. Periksa koneksi & token Apps Script."
                 }
             }
             _uiState.update { it.copy(isSyncingCloud = false, snackbarMessage = summary) }
+            refreshAll()
+        }
+    }
+
+    fun restoreFromCloud() {
+        val config = _uiState.value.cloudConfig
+        if (!config.isConfigured) {
+            _uiState.update { it.copy(snackbarMessage = "Isi URL & Token Google Apps Script di Pengaturan dulu.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingCloud = true) }
+            val msg = withContext(Dispatchers.IO) {
+                val (res, snap) = gasClient.pullSnapshot(config)
+                if (!res.ok || snap == null) {
+                    return@withContext "Gagal pulihkan cloud: ${res.message}"
+                }
+                val nowIso = ByteFormatter.formatIsoNow()
+                var walletRestored = 0
+                for (w in snap.wallets) {
+                    if (w.isConfigured || w.balance > 0L) {
+                        prefs.setWalletBaseBalance(w.id, w.balance, w.updatedAt.ifBlank { nowIso })
+                        walletRestored++
+                    }
+                }
+                for (f in snap.finance) {
+                    db.insertFinance(f)
+                }
+                for (wt in snap.weights) {
+                    db.insertWeightLog(wt.dateIso, wt.weightKg)
+                }
+                val latestWeight = snap.weights.lastOrNull()?.weightKg
+                if (latestWeight != null && latestWeight > 25f) {
+                    prefs.saveBulkingProfile(prefs.getBulkingProfile().copy(currentWeightKg = latestWeight))
+                }
+                for (m in snap.meals) {
+                    db.insertMeal(m)
+                }
+                db.mergeRestoredNotes(snap.notes)
+                db.logActivity(
+                    nowIso,
+                    "Cloud",
+                    "Pulihkan data dari Google Sheets",
+                    "$walletRestored dompet · ${snap.finance.size} transaksi · ${snap.weights.size} BB"
+                )
+                "Data pulih dari Sheets: $walletRestored dompet, ${snap.finance.size} transaksi, ${snap.weights.size} BB, ${snap.notes.size} catatan."
+            }
+            _uiState.update { it.copy(isSyncingCloud = false, snackbarMessage = msg) }
             refreshAll()
         }
     }

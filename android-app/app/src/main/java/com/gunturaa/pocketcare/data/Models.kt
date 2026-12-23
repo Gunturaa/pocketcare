@@ -294,3 +294,26 @@ data class WeightLogEntry(
     val dateIso: String,
     val weightKg: Float
 )
+
+data class PitaNoteEntry(
+    val id: Long,
+    val timestamp: String,
+    val content: String
+)
+
+data class CloudWalletSnapshot(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val balance: Long,
+    val isConfigured: Boolean,
+    val updatedAt: String
+)
+
+data class CloudSnapshot(
+    val wallets: List<CloudWalletSnapshot>,
+    val finance: List<FinanceEntry>,
+    val weights: List<WeightLogEntry>,
+    val meals: List<MealEntry>,
+    val notes: List<PitaNoteEntry>
+)

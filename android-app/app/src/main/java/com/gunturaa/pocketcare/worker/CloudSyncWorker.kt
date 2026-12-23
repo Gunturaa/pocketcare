@@ -17,6 +17,7 @@ import com.gunturaa.pocketcare.R
 import com.gunturaa.pocketcare.core.ByteFormatter
 import com.gunturaa.pocketcare.core.DeviceMonitor
 import com.gunturaa.pocketcare.core.GasClient
+import com.gunturaa.pocketcare.core.WalletBalanceCalculator
 import com.gunturaa.pocketcare.data.PocketCareDb
 import com.gunturaa.pocketcare.data.PocketCarePrefs
 import java.util.concurrent.TimeUnit
@@ -73,6 +74,13 @@ class CloudSyncWorker(
                 db.markSecurityAlertSynced(alert.id)
             }
         }
+
+        val allFinance = db.listFinance(limit = 200)
+        val wallets = WalletBalanceCalculator.compute(prefs, allFinance)
+        val weights = db.listWeightLogs(limit = 60)
+        val meals = db.listRecentMeals(limit = 60)
+        val notes = db.listNoteEntries(limit = 40)
+        client.syncSnapshot(config, wallets, weights, meals, notes)
 
         client.sendTelemetry(config, telemetry, prefs.getFreedBytesTotal())
         return Result.success()

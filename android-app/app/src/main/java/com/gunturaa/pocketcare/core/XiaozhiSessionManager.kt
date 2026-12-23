@@ -634,8 +634,9 @@ object XiaozhiSessionManager {
                     val iso = ByteFormatter.formatIsoNow()
                     val fromName = WalletCatalog.displayName(fromId)
                     val toName = WalletCatalog.displayName(toId)
-                    db.insertFinance(FinanceEntry(UUID.randomUUID().toString(), iso, "TRANSFER_OUT", amount, "Transfer ke $toName", fromName, "Transfer", "Pita Voice", false))
-                    db.insertFinance(FinanceEntry(UUID.randomUUID().toString(), iso, "TRANSFER_IN", amount, "Transfer dari $fromName", toName, "Transfer", "Pita Voice", false))
+                    db.insertFinance(FinanceEntry(UUID.randomUUID().toString(), iso, "TRANSFER_OUT", amount, "Transfer ke $toName", fromName, "Transfer", "Pita Voice", true))
+                    db.insertFinance(FinanceEntry(UUID.randomUUID().toString(), iso, "TRANSFER_IN", amount, "Transfer dari $fromName", toName, "Transfer", "Pita Voice", true))
+                    CloudSyncWorker.enqueueImmediate(ctx, prefs.getAutomationSettings().wifiOnlySync)
                     true to "Berhasil transfer ${ByteFormatter.formatRupiah(amount)} dari $fromName ke $toName."
                 }
             }
@@ -649,6 +650,7 @@ object XiaozhiSessionManager {
                     db.insertWeightLog(dateIso, kg)
                     val profile = prefs.getBulkingProfile()
                     prefs.saveBulkingProfile(profile.copy(currentWeightKg = kg))
+                    CloudSyncWorker.enqueueImmediate(ctx, prefs.getAutomationSettings().wifiOnlySync)
                     val diff = (profile.targetWeightKg - kg).coerceAtLeast(0f)
                     true to "Berat badan ${"%.1f".format(kg)} kg dicatat. Sisa ${"%.1f".format(diff)} kg lagi menuju target ${"%.1f".format(profile.targetWeightKg)} kg."
                 }
@@ -677,14 +679,17 @@ object XiaozhiSessionManager {
                         if (content.isBlank()) false to "Isi catatan kosong."
                         else {
                             db.insertNote(ByteFormatter.formatIsoNow(), content)
+                            CloudSyncWorker.enqueueImmediate(ctx, prefs.getAutomationSettings().wifiOnlySync)
                             true to "Catatan disimpan: $content"
                         }
                     }
                     "delete" -> {
                         val q = args.optString("query", "").trim()
                         val deleted = db.deleteNoteByQuery(q)
-                        if (deleted > 0) true to "Berhasil menghapus $deleted catatan yang cocok dengan '$q'."
-                        else false to "Catatan dengan kata '$q' tidak ditemukan."
+                        if (deleted > 0) {
+                            CloudSyncWorker.enqueueImmediate(ctx, prefs.getAutomationSettings().wifiOnlySync)
+                            true to "Berhasil menghapus $deleted catatan yang cocok dengan '$q'."
+                        } else false to "Catatan dengan kata '$q' tidak ditemukan."
                     }
                     else -> {
                         val notes = db.listNotes(10)

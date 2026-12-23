@@ -85,6 +85,8 @@ fun SettingsModal(
     onPinWidget: () -> Unit,
     onSaveConfig: (CloudConfig) -> Unit,
     onTestConnection: (CloudConfig) -> Unit,
+    onSyncCloudNow: () -> Unit,
+    onRestoreFromCloud: () -> Unit,
     onSaveLinuxConfig: (LinuxAgentConfig) -> Unit,
     onTestLinuxConnection: (LinuxAgentConfig) -> Unit,
     onSaveXiaozhiOtaUrl: (String) -> Unit,
@@ -472,6 +474,28 @@ fun SettingsModal(
                             SecondaryActionButton(text = if (state.isTestingCloud) "..." else tr("Tes Cloud", "Test Cloud"), enabled = !state.isTestingCloud, onClick = { onTestConnection(CloudConfig(gasUrl, apiToken, deviceName)) }, modifier = Modifier.weight(1f))
                             PrimaryActionButton(text = tr("Simpan", "Save"), onClick = { onSaveConfig(CloudConfig(gasUrl, apiToken, deviceName)) }, modifier = Modifier.weight(1f))
                         }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SecondaryActionButton(
+                                text = if (state.isSyncingCloud) "..." else tr("Sinkron Sheets", "Sync Sheets"),
+                                enabled = !state.isSyncingCloud,
+                                onClick = onSyncCloudNow,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SecondaryActionButton(
+                                text = if (state.isSyncingCloud) "..." else tr("Pulihkan Cloud", "Restore Cloud"),
+                                enabled = !state.isSyncingCloud,
+                                onClick = onRestoreFromCloud,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Text(
+                            text = tr(
+                                "Sinkron otomatis ke Sheets: Saldo Dompet (Wallets), Transaksi, Berat Badan, Makan, dan Catatan Pita.",
+                                "Auto-syncs to Sheets: Wallet Balances, Transactions, Weights, Meals, and Pita Notes."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
                     }
                 }
 

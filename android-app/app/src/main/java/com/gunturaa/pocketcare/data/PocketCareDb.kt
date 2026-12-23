@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.gunturaa.pocketcare.core.ByteFormatter
 
 class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
@@ -325,6 +326,28 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
         writableDatabase.delete("meal_entries", "id = ?", arrayOf(id))
     }
 
+    fun listRecentMeals(limit: Int = 60): List<MealEntry> {
+        val list = mutableListOf<MealEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id, date_iso, timestamp, slot_id, food_name, calories, protein_g, cost_rp FROM meal_entries ORDER BY timestamp DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                list += MealEntry(
+                    id = c.getString(0),
+                    dateIso = c.getString(1),
+                    timestamp = c.getString(2),
+                    slotId = c.getString(3),
+                    foodName = c.getString(4),
+                    calories = c.getInt(5),
+                    proteinG = c.getInt(6),
+                    costRp = c.getLong(7)
+                )
+            }
+        }
+        return list
+    }
+
     fun insertWeightLog(dateIso: String, weightKg: Float) {
         writableDatabase.delete("weight_logs", "date_iso = ?", arrayOf(dateIso))
         val cv = ContentValues().apply {
@@ -370,6 +393,35 @@ class PocketCareDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 
             }
         }
         return list
+    }
+
+    fun listNoteEntries(limit: Int = 40): List<PitaNoteEntry> {
+        val list = mutableListOf<PitaNoteEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id, timestamp, content FROM pita_notes ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                list += PitaNoteEntry(
+                    id = c.getLong(0),
+                    timestamp = c.getString(1),
+                    content = c.getString(2)
+                )
+            }
+        }
+        return list
+    }
+
+    fun mergeRestoredNotes(notes: List<PitaNoteEntry>) {
+        if (notes.isEmpty()) return
+        val existing = listNotes(200).map { it.second.trim().lowercase() }.toMutableSet()
+        for (n in notes) {
+            val clean = n.content.trim()
+            if (clean.isBlank()) continue
+            if (existing.add(clean.lowercase())) {
+                insertNote(n.timestamp.ifBlank { ByteFormatter.formatIsoNow() }, clean)
+            }
+        }
     }
 
     fun deleteNoteByQuery(query: String): Int {
