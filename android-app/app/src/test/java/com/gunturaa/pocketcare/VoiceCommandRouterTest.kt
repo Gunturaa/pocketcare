@@ -59,4 +59,22 @@ class VoiceCommandRouterTest {
         assertTrue(v.targetLaptop)
         assertEquals(45, v.percent)
     }
+
+    @Test
+    fun detectsMentionedWalletInFinanceUtterance() {
+        val danaIntent = VoiceCommandRouter.route("Catatkan pengeluaran 18 ribu beli nasi pakai DANA")
+        assertTrue(danaIntent is VoiceIntent.RecordFinance)
+        val danaFin = danaIntent as VoiceIntent.RecordFinance
+        assertEquals(18000L, danaFin.amount)
+        assertEquals("DANA", danaFin.accountId)
+
+        val bcaIntent = VoiceCommandRouter.route("Bayar parkir 5 ribu dari BCA")
+        assertTrue(bcaIntent is VoiceIntent.RecordFinance)
+        val bcaFin = bcaIntent as VoiceIntent.RecordFinance
+        assertEquals(5000L, bcaFin.amount)
+        assertEquals("BCA", bcaFin.accountId)
+
+        val unspecified = VoiceCommandRouter.route("Catat pengeluaran 12 ribu beli kopi") as VoiceIntent.RecordFinance
+        assertEquals(null, unspecified.accountId)
+    }
 }

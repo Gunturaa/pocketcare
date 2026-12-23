@@ -129,12 +129,13 @@ object XiaozhiMcpHandler {
         arr.put(
             toolDef(
                 name = "record_finance",
-                description = "Catat pengeluaran atau pemasukan Rupiah ke database lokal PocketCare dan sinkron ke Google Sheets.",
+                description = "Catat pengeluaran atau pemasukan Rupiah, potong/tambah saldo dompet otomatis, dan sinkron ke Google Sheets.",
                 props = JSONObject().apply {
                     put("amount", JSONObject().put("type", "integer").put("description", "Nominal Rupiah dalam angka bulat"))
                     put("direction", JSONObject().put("type", "string").put("description", "OUT untuk pengeluaran atau IN untuk pemasukan"))
                     put("merchant", JSONObject().put("type", "string").put("description", "Keterangan transaksi atau nama toko"))
                     put("category", JSONObject().put("type", "string").put("description", "Kategori transaksi"))
+                    put("account", JSONObject().put("type", "string").put("description", "Opsional nama dompet/bank (BCA, BRI, Mandiri, BNI, SeaBank, Jago, DANA, GoPay, OVO, ShopeePay, Tunai)"))
                 },
                 required = listOf("amount", "merchant")
             )

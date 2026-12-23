@@ -57,19 +57,25 @@ object WalletCatalog {
     )
 
     fun matchAccountId(sourceApp: String): String {
-        val s = sourceApp.lowercase().trim()
+        return detectMentionedAccountId(sourceApp) ?: "TUNAI"
+    }
+
+    fun detectMentionedAccountId(text: String): String? {
+        val s = text.lowercase().trim()
+        if (s.isBlank()) return null
         return when {
-            s.contains("bca") -> "BCA"
-            s.contains("bri") -> "BRI"
+            Regex("\\bbca\\b").containsMatchIn(s) || s.contains("mbca") -> "BCA"
+            Regex("\\bbri\\b").containsMatchIn(s) || s.contains("brimo") -> "BRI"
             s.contains("mandiri") || s.contains("livin") -> "MANDIRI"
-            s.contains("bni") || s.contains("wondr") -> "BNI"
-            s.contains("seabank") -> "SEABANK"
-            s.contains("jago") -> "JAGO"
-            s.contains("dana") -> "DANA"
+            Regex("\\bbni\\b").containsMatchIn(s) || s.contains("wondr") -> "BNI"
+            s.contains("seabank") || s.contains("sea bank") -> "SEABANK"
+            Regex("\\bjago\\b").containsMatchIn(s) -> "JAGO"
+            Regex("\\bdana\\b").containsMatchIn(s) -> "DANA"
             s.contains("gopay") || s.contains("gojek") -> "GOPAY"
-            s.contains("ovo") -> "OVO"
-            s.contains("shopee") -> "SHOPEEPAY"
-            else -> "TUNAI"
+            Regex("\\bovo\\b").containsMatchIn(s) -> "OVO"
+            s.contains("shopee") || Regex("\\bspay\\b").containsMatchIn(s) -> "SHOPEEPAY"
+            s.contains("tunai") || Regex("\\bcash\\b").containsMatchIn(s) -> "TUNAI"
+            else -> null
         }
     }
 

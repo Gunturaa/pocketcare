@@ -68,6 +68,15 @@ object XiaozhiSessionManager {
     @Volatile
     private var lastMcpMusicTriggerMs: Long = 0L
 
+    @Volatile
+    private var lastMcpFinanceTriggerMs: Long = 0L
+
+    @Volatile
+    private var lastUserSpokenText: String = ""
+
+    @Volatile
+    private var lastUserSpokenAtMs: Long = 0L
+
     private val _snapshot = MutableStateFlow(XiaozhiSessionSnapshot())
     val snapshot: StateFlow<XiaozhiSessionSnapshot> = _snapshot.asStateFlow()
 
@@ -101,7 +110,9 @@ object XiaozhiSessionManager {
                     appendMessage(isUser = isUser, text = text, actionTag = if (tag == "Xiaozhi") "Pita" else tag)
                     notifyExternalListeners(ctx)
                     if (isUser) {
-                        scheduleSttMusicFallbackIfNeeded(ctx, text)
+                        lastUserSpokenText = text
+                        lastUserSpokenAtMs = System.currentTimeMillis()
+                        scheduleSttFallbackIfNeeded(ctx, text)
                     }
                 },
                 onError = { err ->
@@ -345,7 +356,7 @@ object XiaozhiSessionManager {
                 }
             }
             is VoiceIntent.RecordFinance -> {
-                recordFinanceFromVoice(ctx, intent.amount, intent.direction, intent.merchant, intent.category, rawPrompt)
+                recordFinanceFromVoice(ctx, intent.amount, intent.direction, intent.merchant, intent.category, rawPrompt, intent.accountId)
             }
             is VoiceIntent.LinuxAction -> {
                 val extras = if (intent.appName.isNotBlank()) mapOf("app" to intent.appName) else emptyMap()
@@ -440,14 +451,16 @@ object XiaozhiSessionManager {
                 }
             }
             "record_finance" -> {
+                lastMcpFinanceTriggerMs = System.currentTimeMillis()
                 val amount = args.optLong("amount", 0L)
                 val direction = args.optString("direction", "OUT").uppercase()
-                val merchant = args.optString("merchant", "Transaksi Xiaozhi")
+                val merchant = args.optString("merchant", "Transaksi Pita")
                 val category = args.optString("category", "Suara")
+                val account = args.optString("account", "").trim()
                 if (amount <= 0L) {
                     false to "Nominal Rupiah tidak valid."
                 } else {
-                    val (_, msg) = recordFinanceFromVoice(ctx, amount, direction, merchant, category, "MCP Xiaozhi")
+                    val (_, msg) = recordFinanceFromVoice(ctx, amount, direction, merchant, category, "MCP Pita", account)
                     true to msg
                 }
             }
@@ -762,47 +775,89 @@ object XiaozhiSessionManager {
         return "Hari ini: pengeluaran ${ByteFormatter.formatRupiah(totalOut)}, pemasukan ${ByteFormatter.formatRupiah(totalIn)} (${entries.size} transaksi)."
     }
 
+    private fun resolveVoiceWalletId(
+        prefs: PocketCarePrefs,
+        db: PocketCareDb,
+        explicitAccount: String?,
+        merchant: String,
+        rawNote: String
+    ): String {
+        val recentSpeech = if ((System.currentTimeMillis() - lastUserSpokenAtMs) <= 15_000L) lastUserSpokenText else ""
+        val detected = WalletCatalog.detectMentionedAccountId(explicitAccount.orEmpty())
+            ?: WalletCatalog.detectMentionedAccountId(merchant)
+            ?: WalletCatalog.detectMentionedAccountId(rawNote)
+            ?: WalletCatalog.detectMentionedAccountId(recentSpeech)
+        if (detected != null) return detected
+
+        val wallets = WalletBalanceCalculator.compute(prefs, db.listFinance(200))
+        val tunai = wallets.firstOrNull { it.id == "TUNAI" }
+        if (tunai != null && tunai.isConfigured && tunai.balance > 0L) {
+            return "TUNAI"
+        }
+        val activeHighest = wallets
+            .filter { it.isConfigured && it.balance > 0L }
+            .maxByOrNull { it.balance }
+        if (activeHighest != null) {
+            return activeHighest.id
+        }
+        val anyConfigured = wallets.firstOrNull { it.isConfigured }
+        return anyConfigured?.id ?: "TUNAI"
+    }
+
     private fun recordFinanceFromVoice(
         ctx: Context,
         amount: Long,
         direction: String,
         merchant: String,
         category: String,
-        rawNote: String
+        rawNote: String,
+        explicitAccount: String? = null
     ): Pair<String, String> {
         val db = PocketCareDb(ctx)
         val prefs = PocketCarePrefs(ctx)
         val iso = ByteFormatter.formatIsoNow()
+        val resolvedAccountId = resolveVoiceWalletId(prefs, db, explicitAccount, merchant, rawNote)
+        val walletName = WalletCatalog.displayName(resolvedAccountId)
         val entry = FinanceEntry(
             id = UUID.randomUUID().toString(),
             timestamp = iso,
             direction = direction,
             amount = amount,
             merchant = merchant,
-            sourceApp = "Xiaozhi",
+            sourceApp = walletName,
             category = category,
             rawNote = rawNote.take(200),
             synced = false
         )
         db.insertFinance(entry)
+        val updatedWallet = WalletBalanceCalculator.compute(prefs, db.listFinance(200))
+            .firstOrNull { it.id == resolvedAccountId }
         val label = if (direction == "IN") "pemasukan" else "pengeluaran"
-        db.logActivity(iso, "Xiaozhi", "Catat $label ${ByteFormatter.formatRupiah(amount)}", merchant)
+        db.logActivity(iso, "Pita", "Catat $label $walletName (${ByteFormatter.formatRupiah(amount)})", merchant)
         CloudSyncWorker.enqueueImmediate(ctx, prefs.getAutomationSettings().wifiOnlySync)
-        return "Sheets" to "Tercatat $label ${ByteFormatter.formatRupiah(amount)} untuk $merchant."
+        val balanceSuffix = if (updatedWallet != null && updatedWallet.isConfigured) {
+            " Sisa saldo $walletName sekarang ${ByteFormatter.formatRupiah(updatedWallet.balance)}."
+        } else {
+            ""
+        }
+        return "Sheets" to "Tercatat $label ${ByteFormatter.formatRupiah(amount)} untuk $merchant dari $walletName.$balanceSuffix"
     }
 
-    private fun scheduleSttMusicFallbackIfNeeded(ctx: Context, spokenText: String) {
+    private fun scheduleSttFallbackIfNeeded(ctx: Context, spokenText: String) {
         val intent = VoiceCommandRouter.route(spokenText)
-        if (intent !is VoiceIntent.PlayMusic && intent !is VoiceIntent.MediaControl) return
+        val isMusic = intent is VoiceIntent.PlayMusic || intent is VoiceIntent.MediaControl
+        val isFinance = intent is VoiceIntent.RecordFinance
+        if (!isMusic && !isFinance) return
         val triggerAt = System.currentTimeMillis()
         scope.launch {
-            kotlinx.coroutines.delay(1500)
-            // If cloud LLM already called android_play_youtube MCP, skip fallback.
-            if (lastMcpMusicTriggerMs >= triggerAt) return@launch
-            val (_, reply) = executeLocalIntent(ctx, intent, spokenText)
+            kotlinx.coroutines.delay(if (isFinance) 2500 else 1500)
+            if (isMusic && lastMcpMusicTriggerMs >= triggerAt) return@launch
+            if (isFinance && lastMcpFinanceTriggerMs >= triggerAt) return@launch
+            val (tag, reply) = executeLocalIntent(ctx, intent, spokenText)
             if (reply.isNotBlank()) {
-                appendMessage(isUser = false, text = reply, actionTag = "Musik")
+                appendMessage(isUser = false, text = reply, actionTag = tag.ifBlank { if (isFinance) "Dompet" else "Musik" })
                 notifyExternalListeners(ctx)
+                onDataChanged?.invoke()
             }
         }
     }

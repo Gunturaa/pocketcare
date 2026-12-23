@@ -1,5 +1,7 @@
 package com.gunturaa.pocketcare.core
 
+import com.gunturaa.pocketcare.data.WalletCatalog
+
 sealed class VoiceIntent {
     data class PlayMusic(val query: String, val targetLaptop: Boolean) : VoiceIntent()
     data class MediaControl(val command: String, val targetLaptop: Boolean) : VoiceIntent()
@@ -9,7 +11,8 @@ sealed class VoiceIntent {
         val amount: Long,
         val direction: String,
         val merchant: String,
-        val category: String
+        val category: String,
+        val accountId: String? = null
     ) : VoiceIntent()
     data class LinuxAction(val action: String, val appName: String = "") : VoiceIntent()
     data class DailySummary(val unused: Boolean = false) : VoiceIntent()
@@ -84,11 +87,12 @@ object VoiceCommandRouter {
             if (app.isNotBlank()) return VoiceIntent.LinuxAction("open_app", app)
         }
 
-        // 2. Finance recording via voice (e.g. "catat pengeluaran 25 ribu beli kopi")
+        // 2. Finance recording via voice (e.g. "catat pengeluaran 25 ribu beli kopi pakai dana")
         val isFinanceCmd = lower.contains("catat") ||
             lower.contains("pengeluaran") ||
             lower.contains("pemasukan") ||
             lower.contains("jajan") ||
+            lower.contains("bayar ") ||
             lower.startsWith("keluar ") ||
             lower.startsWith("masuk ")
         if (isFinanceCmd) {
@@ -149,8 +153,9 @@ object VoiceCommandRouter {
         val amount = extractRupiahAmount(text) ?: return null
         if (amount <= 0L) return null
 
+        val detectedAccount = WalletCatalog.detectMentionedAccountId(text)
         val cleanedMerchant = text
-            .replace(Regex("\\b(catat|tolong|pengeluaran|pemasukan|keluar|masuk|sebesar|senilai|untuk|buat|beli|dari|rp\\.?)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\b(catatkan|catat|tolong|pengeluaran|pemasukan|keluar|masuk|sebesar|senilai|untuk|buat|beli|bayar|pakai|pake|via|lewat|dari|rp\\.?)\\b", RegexOption.IGNORE_CASE), " ")
             .replace(RUPIAH_WORD_REGEX, " ")
             .replace(Regex("\\s+"), " ")
             .trim()
@@ -168,7 +173,8 @@ object VoiceCommandRouter {
             amount = amount,
             direction = direction,
             merchant = cleanedMerchant,
-            category = category
+            category = category,
+            accountId = detectedAccount
         )
     }
 
