@@ -27,12 +27,22 @@ data class AppUpdateInfo(
 object AppUpdater {
 
     private const val RELEASES_API = "https://api.github.com/repos/Gunturaa/pocketcare/releases/latest"
+    private const val RELEASES_LATEST_WEB = "https://github.com/Gunturaa/pocketcare/releases/latest"
 
     private val http = OkHttpClient.Builder()
+        .dns(XiaozhiDnsResolver)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .build()
+
+    private val noRedirectHttp = OkHttpClient.Builder()
+        .dns(XiaozhiDnsResolver)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     fun normalizeVersion(raw: String): String {
@@ -56,6 +66,15 @@ object AppUpdater {
     }
 
     fun checkLatestRelease(currentVersion: String, isDebugBuild: Boolean): AppUpdateInfo? {
+        return try {
+            val apiResult = fetchViaGitHubApi(currentVersion, isDebugBuild)
+            apiResult ?: fetchViaWebRedirect(currentVersion, isDebugBuild)
+        } catch (_: Exception) {
+            fetchViaWebRedirect(currentVersion, isDebugBuild)
+        }
+    }
+
+    private fun fetchViaGitHubApi(currentVersion: String, isDebugBuild: Boolean): AppUpdateInfo? {
         val req = Request.Builder()
             .url(RELEASES_API)
             .header("Accept", "application/vnd.github+json")
@@ -110,6 +129,41 @@ object AppUpdater {
                     apkUrl = pickedUrl,
                     apkName = pickedName,
                     htmlUrl = htmlUrl,
+                    isNewer = isVersionNewer(cleanLatest, currentVersion)
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Rate-limit-free fallback when api.github.com returns HTTP 403 (60 req/hr limit on shared Wi-Fi).
+     * Reads the HTTP 302 Location header from github.com/.../releases/latest -> .../releases/tag/vX.Y.Z.
+     */
+    private fun fetchViaWebRedirect(currentVersion: String, isDebugBuild: Boolean): AppUpdateInfo? {
+        val req = Request.Builder()
+            .url(RELEASES_LATEST_WEB)
+            .head()
+            .header("User-Agent", "PocketCare-Android")
+            .build()
+        return try {
+            noRedirectHttp.newCall(req).execute().use { resp ->
+                val loc = resp.header("Location").orEmpty()
+                val idx = loc.indexOf("/releases/tag/")
+                if (idx < 0) return null
+                val tag = loc.substring(idx + "/releases/tag/".length).substringBefore("?").trim()
+                if (tag.isBlank()) return null
+                val cleanLatest = normalizeVersion(tag)
+                val suffix = if (isDebugBuild) "debug" else "signed"
+                val apkName = "PocketCare-$tag-$suffix.apk"
+                val apkUrl = "https://github.com/Gunturaa/pocketcare/releases/download/$tag/$apkName"
+                AppUpdateInfo(
+                    latestVersion = cleanLatest,
+                    releaseNotes = "Pembaruan PocketCare $tag tersedia.",
+                    apkUrl = apkUrl,
+                    apkName = apkName,
+                    htmlUrl = loc,
                     isNewer = isVersionNewer(cleanLatest, currentVersion)
                 )
             }
